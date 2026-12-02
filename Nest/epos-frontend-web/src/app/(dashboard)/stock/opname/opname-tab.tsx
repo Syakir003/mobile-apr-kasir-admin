@@ -226,7 +226,7 @@ function SparepartOpname() {
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-sm font-medium">{s.name}</p>
                       <div className="flex shrink-0 gap-1">
-                        {s.batchTracked && <Badge variant="outline">Per gulungan</Badge>}
+                        {s.batchTracked && <Badge variant="outline">Per {s.packUnit?.trim() || 'gulungan'}</Badge>}
                         {low && <Badge variant="warning">Menipis</Badge>}
                       </div>
                     </div>
@@ -278,11 +278,11 @@ function SparepartOpname() {
 
               {needsBatch && mode === 'fisik' && (
                 <div className="grid gap-2">
-                  <p className="text-sm font-medium">Pilih gulungan yang dihitung</p>
+                  <p className="text-sm font-medium">Pilih {wadah} yang dihitung</p>
                   {batchesQuery.isLoading ? (
-                    <LoadingBlock label="Memuat gulungan" />
+                    <LoadingBlock label={`Memuat ${wadah}`} />
                   ) : (batchesQuery.data ?? []).length === 0 ? (
-                    <p className="text-sm text-muted-foreground">Tidak ada gulungan yang masih ada stoknya.</p>
+                    <p className="text-sm text-muted-foreground">Tidak ada {wadah} yang masih ada stoknya.</p>
                   ) : (
                     <div className="grid gap-1">
                       {batchesQuery.data!.map((b) => (
@@ -329,7 +329,7 @@ function SparepartOpname() {
                     className="grid gap-4"
                   >
                     <div className="flex items-center justify-between rounded-md border p-3">
-                      <span className="text-sm text-muted-foreground">{needsBatch ? 'Stok sistem (gulungan ini)' : 'Stok sistem'}</span>
+                      <span className="text-sm text-muted-foreground">{needsBatch ? `Stok sistem (${wadah} ini)` : 'Stok sistem'}</span>
                       <span className="text-lg font-semibold">
                         {systemQty} {selected.unit}
                       </span>
