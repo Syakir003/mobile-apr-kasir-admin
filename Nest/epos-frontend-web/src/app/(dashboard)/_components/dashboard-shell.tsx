@@ -262,7 +262,7 @@ export function DashboardShell({
         <header className="flex shrink-0 items-center justify-between border-b bg-card px-4 py-2 print:hidden">
           <p className="text-sm font-semibold lg:hidden">E-POS AC</p>
           <div className="ml-auto flex items-center gap-1">
-            <NotificationBell />
+            <NotificationBell role={user.role} />
             <Button
               ref={menuButtonRef}
               variant="ghost"

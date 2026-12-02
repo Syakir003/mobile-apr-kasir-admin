@@ -62,6 +62,7 @@ export class NotificationsService {
     const where = {
       userId,
       ...(query.unreadOnly ? { read: false } : {}),
+      ...(query.types?.length ? { type: { in: query.types } } : {}),
     };
 
     const [items, total] = await this.prisma.$transaction([

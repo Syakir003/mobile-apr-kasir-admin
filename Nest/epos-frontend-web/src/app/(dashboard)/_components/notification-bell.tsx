@@ -1,104 +1,39 @@
 'use client';
 
 import * as React from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import Link from 'next/link';
+import { useQueryClient } from '@tanstack/react-query';
 import { Bell, CheckCheck } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { apiClient, ApiError } from '@/lib/api-client';
 import { getSocket } from '@/lib/socket';
-import { useRouter } from 'next/navigation';
-import { formatRelativeTime } from '@/lib/format';
-import { cn } from '@/lib/utils';
+import type { Role } from '@/lib/session';
 import { Button } from '@/components/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import { LoadingBlock } from '@/components/query-state';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { NotificationListBody } from './notification-list';
+import { emptyCopy, tabsForRole, type NotificationItem, type NotificationTab } from './notification-meta';
+import { useMarkRead, useNotificationList, useUnreadCount } from './notification-queries';
 
-interface NotificationItem {
-  id: string;
-  title: string;
-  body: string | null;
-  type: string;
-  target: string | null;
-  read: boolean;
-  createdAt: string;
-}
-interface NotificationsPage {
-  items: NotificationItem[];
-}
-
-// Bell notifikasi — padanan `notificationsStreamProvider`/`unreadCountProvider`
-// Supabase Realtime di app mobile lama, sekarang lewat NestJS: unread count +
-// daftar dari REST (`GET /notifications*`), update INSTAN lewat event socket
-// 'notification.new' yang di-emit NotificationsService.notify() ke room
-// pribadi user (`user:<id>`, lihat RealtimeGateway.handleConnection di
-// backend). refetchInterval di unreadQuery cuma jaring pengaman kalau socket
-// lagi putus — bukan sumber update utama.
+// Bel notifikasi: update INSTAN lewat event socket 'notification.new' (NotificationsService.notify() meng-emit ke room
+// pribadi user, lihat RealtimeGateway.handleConnection di backend); refetchInterval di useUnreadCount cuma jaring
+// pengaman kalau socket lagi putus.
 //
-// SENGAJA gak ngedaftarin device token FCM dari sini (POST /device-tokens) —
-// push notif ke browser butuh setup terpisah (firebase client SDK, service
-// worker, VAPID key), di luar scope bell in-app ini. Bell ini fokus ke
-// notifikasi yang muncul SELAGI user buka web-nya, bukan push pas app ditutup.
-// Halaman yang dibuka saat notifikasi diklik, berdasarkan jenisnya.
-function notificationHref(n: { type: string; target: string | null }): string | null {
-  switch (n.type) {
-    case 'job_review':
-    case 'job_assigned':
-    case 'job_returned':
-    case 'job_cancelled':
-    case 'findings_sent':
-    case 'service_priced':
-    case 'unit_added': // teknisi menambah unit AC di tengah servis: buka job untuk meninjau harga jasa
-      return n.target ? `/teknisi/jobs/${n.target}` : '/teknisi/queue';
-    case 'request_submitted':
-      return '/material-requests';
-    case 'request_decided':
-    case 'job_handover': // job dialihkan dari teknisi ini: sudah bukan miliknya, buka antrian
-      return '/teknisi/queue';
-    case 'penjualan_baru':
-      return '/kasir-scan';
-    case 'stok_menipis':
-      return '/master/sparepart';
-    case 'opname_selesai':
-      return '/stock/opname';
-    case 'unit_correction':
-      return '/administrasi/data-lampau?tab=koreksi';
-    case 'service_due':
-      // target = id pelanggan: form Terima Servis terisi otomatis (unit yang jatuh tempo tercentang, jenis Cuci AC).
-      return n.target ? `/service-orders/intake?memberId=${n.target}&jatuhTempo=1` : '/service-orders/intake';
-    case 'unit_data_completed':
-      // target = id pelanggan: halaman AC pelanggan di Monitoring Jadwal, tempat siklus pengingat diatur.
-      return n.target ? `/reminder-wa/member/${n.target}` : '/reminder-wa';
-    default:
-      return null;
-  }
-}
-
-export function NotificationBell() {
-  const router = useRouter();
+// Panel memakai Popover, BUKAN DropdownMenu: isinya tab, tautan, dan tombol, dan menu Radix memblokir tombol Tab
+// (preventDefault), jadi isi notifikasi tidak bisa dijangkau keyboard. Spec dan alasan tiap keputusan tampilan:
+// docs/superpowers/specs/2026-12-02-notifikasi-redesign-design.md.
+//
+// SENGAJA gak ngedaftarin device token FCM dari sini (POST /device-tokens): push notif ke browser butuh setup
+// terpisah (firebase client SDK, service worker, VAPID key), di luar scope bell in-app ini.
+export function NotificationBell({ role }: { role: Role }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = React.useState(false);
+  const [tab, setTab] = React.useState<NotificationTab>('semua');
+  const tabListRef = React.useRef<HTMLDivElement>(null);
 
-  const unreadQuery = useQuery({
-    queryKey: ['notifications', 'unread-count'],
-    queryFn: () => apiClient.get<{ count: number }>('/notifications/unread-count'),
-    refetchInterval: 60_000,
-  });
-
-  const listQuery = useQuery({
-    queryKey: ['notifications', 'list'],
-    // pageSize=10 — dropdown cuma nampilin notif terakhir, bukan halaman
-    // penuh (belum ada halaman "semua notifikasi" tersendiri, YAGNI dulu
-    // sampai kebutuhannya nyata).
-    queryFn: () => apiClient.get<NotificationsPage>('/notifications?pageSize=10'),
-    enabled: open,
-  });
+  const unreadQuery = useUnreadCount();
+  const listQuery = useNotificationList({ scope: 'bell', role, tab, page: 1, pageSize: 10, enabled: open });
+  const markRead = useMarkRead();
 
   React.useEffect(() => {
     let cancelled = false;
@@ -118,8 +53,7 @@ export function NotificationBell() {
         socket.on('notification.new', onNew);
       })
       .catch(() => {
-        // Gagal konek (mis. token belum siap) — badge tetap ke-update lewat
-        // refetchInterval di unreadQuery, jadi gak fatal.
+        // Gagal konek (mis. token belum siap): badge tetap ke-update lewat refetchInterval, jadi gak fatal.
       });
 
     return () => {
@@ -128,87 +62,101 @@ export function NotificationBell() {
     };
   }, [queryClient]);
 
-  const markReadMutation = useMutation({
-    mutationFn: (notificationId?: string) =>
-      apiClient.patch('/notifications/read', notificationId ? { notificationId } : {}),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['notifications'] });
-    },
-    onError: (err) => {
-      toast.error(err instanceof ApiError ? err.message : 'Gagal menandai notifikasi.');
-    },
-  });
-
   const unreadCount = unreadQuery.data?.count ?? 0;
   const items = listQuery.data?.items ?? [];
+  const tabs = tabsForRole(role);
 
   return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="relative" aria-label="Notifikasi">
-          <Bell className="size-5" />
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        // Tab aktif dipilih per pembukaan (tidak disimpan).
+        if (next) setTab('semua');
+        setOpen(next);
+      }}
+    >
+      <PopoverTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="relative cursor-pointer data-[state=open]:bg-accent data-[state=open]:ring-1 data-[state=open]:ring-border"
+          aria-label={unreadCount > 0 ? `Notifikasi, ${unreadCount} belum dibaca` : 'Notifikasi'}
+        >
+          <Bell className="size-5" aria-hidden="true" />
           {unreadCount > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-medium text-white">
+            <span
+              aria-hidden="true"
+              className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-medium text-white"
+            >
               {unreadCount > 9 ? '9+' : unreadCount}
             </span>
           )}
         </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-80 p-0">
-        <div className="flex items-center justify-between px-3 py-2">
-          <DropdownMenuLabel className="p-0 text-sm">Notifikasi</DropdownMenuLabel>
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        collisionPadding={12}
+        aria-label="Notifikasi"
+        className="flex w-[min(24rem,calc(100vw-1.5rem))] flex-col overflow-hidden p-0"
+        onOpenAutoFocus={(e) => {
+          // Fokus awal ke tab aktif, bukan tombol pertama yang kebetulan ada.
+          e.preventDefault();
+          tabListRef.current?.querySelector<HTMLElement>('[role="tab"][data-state="active"]')?.focus();
+        }}
+      >
+        {/* Tinggi baris dikunci supaya panel tidak bergeser saat tombol "Tandai semua dibaca" hilang. */}
+        <div className="box-content flex min-h-8 items-center justify-between gap-2 px-4 pt-3 pb-2.5">
+          <h2 className="font-display text-base font-semibold">Notifikasi</h2>
           {unreadCount > 0 && (
             <Button
               variant="ghost"
               size="sm"
-              className="h-auto rounded-md px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
-              disabled={markReadMutation.isPending}
-              onClick={() => markReadMutation.mutate(undefined)}
+              className="h-8 cursor-pointer gap-1.5 px-2 text-xs text-primary hover:text-primary"
+              disabled={markRead.isPending}
+              onClick={() => markRead.mutate(undefined)}
             >
-              <CheckCheck className="size-3.5" />
-              Tandai semua
+              <CheckCheck className="size-3.5" aria-hidden="true" />
+              Tandai semua dibaca
             </Button>
           )}
         </div>
-        <DropdownMenuSeparator className="my-0" />
-        <div className="max-h-96 overflow-y-auto">
-          {listQuery.isLoading && (
-            <LoadingBlock label="Memuat data" className="px-3 py-6" />
-          )}
-          {!listQuery.isLoading && items.length === 0 && (
-            <p className="px-3 py-6 text-center text-sm text-muted-foreground">
-              Belum ada notifikasi.
-            </p>
-          )}
-          {items.map((n) => (
-            <button
-              key={n.id}
-              type="button"
-              onClick={() => {
-                if (!n.read) markReadMutation.mutate(n.id);
-                const href = notificationHref(n);
-                if (href) {
-                  setOpen(false);
-                  router.push(href);
-                }
-              }}
-              className={cn(
-                'flex w-full flex-col gap-0.5 border-b px-3 py-2.5 text-left text-sm last:border-b-0 hover:bg-accent',
-                !n.read && 'bg-primary/5',
-              )}
-            >
-              <span className="flex items-center gap-1.5 font-medium">
-                {!n.read && <span className="size-1.5 shrink-0 rounded-full bg-primary" />}
-                {n.title}
-              </span>
-              {n.body && <span className="text-xs text-muted-foreground">{n.body}</span>}
-              <span className="text-[11px] text-muted-foreground">
-                {formatRelativeTime(n.createdAt)}
-              </span>
-            </button>
-          ))}
+        <Tabs value={tab} onValueChange={(v) => setTab(v as NotificationTab)} className="gap-0">
+          <div ref={tabListRef} className="px-4 pb-3">
+            <TabsList className="h-9 w-full pointer-coarse:h-11">
+              {tabs.map((t) => (
+                <TabsTrigger key={t.key} value={t.key} className="cursor-pointer">
+                  {t.label}
+                  {t.key === 'belum-dibaca' && unreadCount > 0 && (
+                    <span className="font-semibold tabular-nums text-primary">{unreadCount}</span>
+                  )}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </div>
+          <TabsContent value={tab} className="border-t">
+            <div className="max-h-[min(60vh,28rem)] overflow-y-auto">
+              <NotificationListBody
+                isLoading={listQuery.isLoading}
+                isError={listQuery.isError}
+                items={items}
+                onRetry={() => listQuery.refetch()}
+                empty={emptyCopy(role, tab)}
+                onRead={(id) => markRead.mutate(id)}
+                onNavigate={() => setOpen(false)}
+              />
+            </div>
+          </TabsContent>
+        </Tabs>
+        <div className="border-t px-4 py-1.5 text-center">
+          <Link
+            href={`/notifikasi?tab=${tab}`}
+            onClick={() => setOpen(false)}
+            className="inline-flex h-9 items-center rounded-md px-3 text-sm font-medium text-primary outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
+          >
+            Lihat semua notifikasi
+          </Link>
         </div>
-      </DropdownMenuContent>
-    </DropdownMenu>
+      </PopoverContent>
+    </Popover>
   );
 }

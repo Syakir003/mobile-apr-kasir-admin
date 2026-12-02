@@ -33,7 +33,7 @@ export class PosController {
       const unitQty = dto.items.filter((i) => i.kind === 'product').reduce((a, i) => a + i.qty, 0);
       if (unitQty > 0) {
         void this.notifications.notifyRoles(['gudang'], {
-          title: 'Penjualan Baru — Siapkan Unit',
+          title: 'Penjualan Baru: Siapkan Unit',
           body: `Invoice ${result.invoiceNumber}: ${unitQty} unit AC perlu disiapkan.`,
           type: 'penjualan_baru',
           target: result.invoiceId,
