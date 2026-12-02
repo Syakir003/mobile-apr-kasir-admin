@@ -9,7 +9,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ListStatus } from '../common/dto/list-status-query.dto';
 import { CreateSparepartDto } from './dto/create-sparepart.dto';
 import { UpdateSparepartDto } from './dto/update-sparepart.dto';
-import { hasPackSale, resolveSparepartMode } from './sparepart-mode.util';
+import { resolveSparepartMode } from './sparepart-mode.util';
 import { TierPricesService, splitTierPrices } from '../common/services/tier-prices.service';
 
 @Injectable()
@@ -50,7 +50,9 @@ export class SparepartsService {
   async create(dto: CreateSparepartDto, actorId?: string, opts: { pending?: boolean } = {}) {
     // Mode utuh/eceran (2026-09-30) — batchTracked diturunin dari
     // trackingMode (gulungan/gabungan => true), field kemasan divalidasi.
-    const mode = resolveSparepartMode(dto, undefined, { allowNoPrice: opts.pending });
+    // Harga utuh boleh kosong/0 (keputusan 2026-12-02): kasir hanya menawarkan eceran bila harga utuh kosong, dan harga
+    // jual 0 berarti terjual Rp 0 di kasir (baris sparepart tidak punya isian harga). Dulu hanya jalur gudang yang boleh begini.
+    const mode = resolveSparepartMode(dto, undefined, { allowNoPrice: true });
     if (mode.batchTracked && dto.stock > 0) {
       throw new BadRequestException(
         'Sparepart per-gulungan gak bisa punya stok awal saat dibuat — tambahkan gulungan pertama lewat menu Barang Masuk setelah sparepart ini dibuat.',
@@ -152,13 +154,17 @@ export class SparepartsService {
       dto.packSize !== undefined ||
       dto.sellPricePack !== undefined;
     const mode = modeTouched
-      ? resolveSparepartMode(dto, {
-          trackingMode: existing.trackingMode,
-          batchTracked: existing.batchTracked,
-          packUnit: existing.packUnit,
-          packSize: existing.packSize === null ? null : Number(existing.packSize),
-          sellPricePack: existing.sellPricePack === null ? null : Number(existing.sellPricePack),
-        })
+      ? resolveSparepartMode(
+          dto,
+          {
+            trackingMode: existing.trackingMode,
+            batchTracked: existing.batchTracked,
+            packUnit: existing.packUnit,
+            packSize: existing.packSize === null ? null : Number(existing.packSize),
+            sellPricePack: existing.sellPricePack === null ? null : Number(existing.sellPricePack),
+          },
+          { allowNoPrice: true },
+        )
       : null;
 
     if (mode && mode.batchTracked && !existing.batchTracked && Number(existing.stock) > 0) {
@@ -167,14 +173,8 @@ export class SparepartsService {
       );
     }
 
-    if (dto.active === true && !existing.active) {
-      const price = Number(dto.sellPrice ?? existing.sellPrice);
-      const pack = mode?.trackingMode ?? existing.trackingMode;
-      const packPrice = Number(dto.sellPricePack ?? existing.sellPricePack ?? 0);
-      if (!(price > 0) || (hasPackSale(pack) && !(packPrice > 0))) {
-        throw new BadRequestException('Isi harga jual dulu sebelum mengaktifkan sparepart ini');
-      }
-    }
+    // Mengaktifkan sparepart yang menunggu harga TIDAK lagi menuntut harga lebih dari 0 (keputusan 2026-12-02): admin
+    // boleh langsung mengaktifkannya dengan harga 0. Di kasir barang berharga 0 terjual Rp 0 (tidak ada isian harga).
 
     const { tierPrices, rest: columns } = splitTierPrices(dto);
     const { trackingMode: _tm, batchTracked: _bt, packUnit: _pu, packSize: _ps, sellPricePack: _sp, ...rest } = columns;

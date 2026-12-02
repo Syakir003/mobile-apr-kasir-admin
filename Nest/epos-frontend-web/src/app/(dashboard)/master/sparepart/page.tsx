@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
+import { useUrlFilters, type FilterRules } from '@/lib/use-url-filters';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -21,7 +22,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { StatusFilterSelect, type MasterDataStatus } from '@/components/master-data/status-filter-select';
-import { PaginationFooter, SearchBox, useListView } from '@/components/master-data/list-controls';
+import { PaginationFooter, SearchBox, useUrlListView } from '@/components/master-data/list-controls';
 import { DeactivateDialog } from '@/components/master-data/deactivate-dialog';
 import { useRole } from '@/lib/use-is-admin';
 import { isPendingPrice, listWithPending } from '@/lib/pending-price';
@@ -122,9 +123,8 @@ const sparepartSchema = z.object({
   // true = gudang: tanpa harga modal.
   hidePrice: z.boolean().optional(),
 }).superRefine((v, ctx) => {
-  if (!v.hidePrice && !v.sellPrice.trim()) {
-    ctx.addIssue({ code: 'custom', path: ['sellPrice'], message: 'Harga jual wajib diisi' });
-  }
+  // Harga boleh 0 atau dikosongkan (keputusan 2026-12-02): di kasir barang berharga 0 terjual Rp 0. Yang tetap dijaga
+  // hanya bentuknya (angka), lewat aturan dasar masing-masing field.
   if (!hasPackSale(v.trackingMode)) return;
   // Harga utuh per tipe butuh harga eceran tipe itu (aturan yang sama di server).
   for (const tier of ['Installer', 'Reseller'] as const) {
@@ -136,12 +136,9 @@ const sparepartSchema = z.object({
       });
     }
   }
-  if (!v.hidePrice && Number(v.stock) > 0 && !(Number(v.initialBuyPrice) > 0)) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['initialBuyPrice'],
-      message: 'Harga modal wajib diisi kalau ada stok awal',
-    });
+  // Modal awal: kosong = belum diisi (masuk daftar Modal Barang), 0 = memang tanpa modal.
+  if (v.initialBuyPrice?.trim() && Number.isNaN(Number(v.initialBuyPrice))) {
+    ctx.addIssue({ code: 'custom', path: ['initialBuyPrice'], message: 'Harus berupa angka' });
   }
   if (!v.packUnit?.trim()) {
     ctx.addIssue({ code: 'custom', path: ['packUnit'], message: 'Wajib diisi (mis. roll, tabung, dus)' });
@@ -150,9 +147,9 @@ const sparepartSchema = z.object({
   if (!v.packSize?.trim() || Number.isNaN(size) || size <= 0) {
     ctx.addIssue({ code: 'custom', path: ['packSize'], message: 'Isi harus lebih dari 0' });
   }
-  const pack = Number(v.sellPricePack);
-  if (!v.hidePrice && (!v.sellPricePack?.trim() || Number.isNaN(pack) || pack <= 0)) {
-    ctx.addIssue({ code: 'custom', path: ['sellPricePack'], message: 'Harga utuh wajib diisi' });
+  // Harga utuh kosong atau 0 = tidak dijual utuh, hanya eceran.
+  if (v.sellPricePack?.trim() && Number.isNaN(Number(v.sellPricePack))) {
+    ctx.addIssue({ code: 'custom', path: ['sellPricePack'], message: 'Harus berupa angka' });
   }
 });
 type SparepartFormValues = z.infer<typeof sparepartSchema>;
@@ -221,12 +218,20 @@ const MODE_QUESTIONS: { value: SparepartMode; title: string; example: string }[]
   },
 ];
 
+// Kunci URL status daftar sparepart (pencarian dan halaman ada di useUrlListView).
+const SPAREPART_FILTER_DEFAULTS = { status: 'active' };
+const SPAREPART_FILTER_RULES: FilterRules<typeof SPAREPART_FILTER_DEFAULTS> = { status: ['active', 'inactive', 'all'] };
+
 export default function SparepartPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<Sparepart | null>(null);
-  const [status, setStatus] = React.useState<MasterDataStatus>('active');
+  // Status (dan pencarian + halaman lewat useUrlListView di bawah) hidup di URL: tombol Kembali dari detail sparepart
+  // mengembalikan daftar persis seperti saat ditinggalkan.
+  const [statusFilter, setStatusFilter] = useUrlFilters(SPAREPART_FILTER_DEFAULTS, SPAREPART_FILTER_RULES);
+  const status = statusFilter.status as MasterDataStatus;
+  const setStatus = (value: MasterDataStatus) => setStatusFilter({ status: value });
   const [deactivating, setDeactivating] = React.useState<Sparepart | null>(null);
   const [fixing, setFixing] = React.useState<Sparepart | null>(null);
 
@@ -234,7 +239,7 @@ export default function SparepartPage() {
     queryKey: ['spareparts', status],
     queryFn: () => listWithPending(status, (s) => apiClient.get<Sparepart[]>(`/spareparts?status=${s}`)),
   });
-  const view = useListView(data, (s) => [s.name, s.sku, s.category, s.unit].join(' '));
+  const view = useUrlListView(data, (s) => [s.name, s.sku, s.category, s.unit].join(' '));
 
   const form = useForm<SparepartFormValues>({
     resolver: zodResolver(sparepartSchema),
@@ -284,7 +289,7 @@ export default function SparepartPage() {
           ? {
               packUnit: values.packUnit!.trim(),
               packSize: Number(values.packSize),
-              sellPricePack: Number(values.sellPricePack),
+              sellPricePack: Number(values.sellPricePack || 0),
             }
           : {}),
       };
@@ -313,9 +318,13 @@ export default function SparepartPage() {
       const inPack = pack && values.stockIn === 'pack';
       const baseQty = round2(inPack ? enteredQty * packSize : enteredQty);
       if (!(baseQty > 0)) return { sparepart: created, stockInError: null as string | null };
-      const cost = isGudang
-        ? {}
-        : { buyPrice: round2(Number(values.initialBuyPrice) / (inPack ? packSize : 1)) };
+      // Modal kosong tidak dikirim: barang masuk tercatat "modal belum diisi" dan muncul di Modal Barang. 0 dikirim
+      // sebagai 0 (memang tanpa modal).
+      const modalFilled = (values.initialBuyPrice ?? '').trim() !== '';
+      const cost =
+        isGudang || !modalFilled
+          ? {}
+          : { buyPrice: round2(Number(values.initialBuyPrice) / (inPack ? packSize : 1)) };
       try {
         if (values.trackingMode === 'gabungan') {
           const full = Math.floor(baseQty / packSize + 1e-9);
@@ -402,7 +411,13 @@ export default function SparepartPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <StatusFilterSelect value={status} onChange={setStatus} />
+          <StatusFilterSelect
+            value={status}
+            onChange={(value) => {
+              setStatus(value);
+              view.setPage(1);
+            }}
+          />
           {(isAdmin || isGudang) && (
           <Button onClick={openCreate}>
             <Plus />
@@ -776,6 +791,9 @@ export default function SparepartPage() {
                         <FormControl>
                           <CurrencyInput {...field} />
                         </FormControl>
+                        <p className="text-xs text-muted-foreground">
+                          Boleh kosong atau 0. Di kasir, barang ini terjual Rp 0 sampai harganya diisi.
+                        </p>
                         <FormMessage />
                       </FormItem>
                     )}
@@ -792,6 +810,9 @@ export default function SparepartPage() {
                           <FormControl>
                             <CurrencyInput {...field} />
                           </FormControl>
+                          <p className="text-xs text-muted-foreground">
+                            Kosong atau 0: tidak dijual utuh, hanya eceran.
+                          </p>
                           <FormMessage />
                         </FormItem>
                       )}
@@ -1000,6 +1021,9 @@ function InitialStockPack({ form }: { form: UseFormReturn<SparepartFormValues> }
                   = {formatRupiah(Math.round((price / size) * 100) / 100)} per {unit}
                 </p>
               )}
+              <p className="text-xs text-muted-foreground">
+                Kosong: modal diisi nanti di Modal Barang. Isi 0 bila memang tanpa modal.
+              </p>
               <FormMessage />
             </FormItem>
           )}

@@ -64,12 +64,28 @@ function toastOpnameResult(result: OpnameResult) {
   toast.success(`Stok dikoreksi ${sign}${result.delta} (sistem ${result.systemQty}, fisik ${result.physicalQty}).`);
 }
 
+// `amount` = angka yang diketik: sisa fisik (mode "fisik") atau jumlah yang dikurangi (mode "kurangi"). Yang dikirim
+// ke server tetap `physicalQty` (sisa fisik), jadi backend tidak tahu bedanya.
 const opnameSchema = z.object({
-  physicalQty: requiredNumberField('Stok fisik wajib diisi'),
+  amount: requiredNumberField('Jumlah wajib diisi'),
   note: z.string().optional(),
 });
 type OpnameValues = z.infer<typeof opnameSchema>;
-const emptyValues: OpnameValues = { physicalQty: '', note: '' };
+const emptyValues: OpnameValues = { amount: '', note: '' };
+type OpnameMode = 'fisik' | 'kurangi';
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Pesan galat untuk angka yang diketik, atau null bila boleh (atau belum diisi). */
+function amountError(mode: OpnameMode, amount: number | null, systemQty: number): string | null {
+  if (amount === null) return null;
+  if (amount < 0) return 'Tidak boleh minus.';
+  if (round2(amount) !== amount) return 'Maksimal 2 angka di belakang koma.';
+  if (mode === 'kurangi') {
+    if (amount === 0) return 'Isi jumlah lebih dari 0.';
+    if (amount > systemQty) return `Melebihi stok sistem (${systemQty}).`;
+  }
+  return null;
+}
 
 // Opname = hitung fisik lalu samakan angka sistem. Sparepart lewat angka stok;
 // produk AC lewat jumlah unit (unit terbaru dihapus, labelnya dicabut).
@@ -98,6 +114,7 @@ function SparepartOpname() {
   const refId = useSearchParams().get('refId');
   const [selectedId, setSelectedId] = React.useState<string | null>(refId);
   const [batchId, setBatchId] = React.useState<string | null>(null);
+  const [mode, setMode] = React.useState<OpnameMode>('fisik');
 
   const sparepartsQuery = useQuery({
     queryKey: ['spareparts'],
@@ -119,9 +136,15 @@ function SparepartOpname() {
   // Per gulungan: yang dihitung stok gulungan itu. Selain itu: stok total.
   const needsBatch = !!selected?.batchTracked;
   const systemQty = needsBatch ? Number(batch?.stock ?? 0) : Number(selected?.stock ?? 0);
-  const physicalRaw = form.watch('physicalQty');
-  const hasPhysical = String(physicalRaw ?? '').trim() !== '' && !Number.isNaN(Number(physicalRaw));
-  const delta = hasPhysical ? Math.round((Number(physicalRaw) - systemQty) * 100) / 100 : null;
+  const amountRaw = form.watch('amount');
+  const hasAmount = String(amountRaw ?? '').trim() !== '' && !Number.isNaN(Number(amountRaw));
+  const amount = hasAmount ? Number(amountRaw) : null;
+  const inputError = amountError(mode, amount, systemQty);
+  // Sisa fisik yang akan disetel: mode "fisik" = angka yang diketik, mode "kurangi" = stok sistem dikurangi angka itu.
+  const physical =
+    amount === null || inputError ? null : mode === 'fisik' ? amount : round2(systemQty - amount);
+  const delta = physical === null ? null : round2(physical - systemQty);
+  const unitName = selected?.unit ?? '';
 
   function pick(s: Sparepart) {
     setSelectedId(s.id);
@@ -130,14 +153,14 @@ function SparepartOpname() {
   }
 
   const mutation = useMutation({
-    mutationFn: (values: OpnameValues) =>
+    mutationFn: (values: { physicalQty: number; note?: string }) =>
       apiClient.post<OpnameResult[]>('/stock/opname', {
         items: [
           {
             kind: 'sparepart',
             refId: selected!.id,
             ...(needsBatch ? { itemCostId: batchId } : {}),
-            physicalQty: Number(values.physicalQty),
+            physicalQty: values.physicalQty,
           },
         ],
         note: trimmedOrUndefined(values.note),
@@ -205,9 +228,16 @@ function SparepartOpname() {
 
       <Card panel>
         <CardHeader>
-          <CardTitle className="text-base">{selected ? `2. Hitung fisik: ${selected.name}` : '2. Hitung fisik'}</CardTitle>
+          <CardTitle className="text-base">
+            {mode === 'kurangi' ? '2. Kurangi stok' : '2. Hitung fisik'}
+            {selected ? `: ${selected.name}` : ''}
+          </CardTitle>
           {selected && (
-            <CardDescription>Isi jumlah yang kamu hitung di rak. Selisihnya dihitung otomatis.</CardDescription>
+            <CardDescription>
+              {mode === 'kurangi'
+                ? 'Isi berapa yang dikurangi. Sisa barunya dihitung otomatis.'
+                : 'Isi jumlah yang kamu hitung di rak. Selisihnya dihitung otomatis.'}
+            </CardDescription>
           )}
         </CardHeader>
         <CardContent>
@@ -220,7 +250,9 @@ function SparepartOpname() {
             <div className="grid gap-4">
               {needsBatch && (
                 <div className="grid gap-2">
-                  <p className="text-sm font-medium">Pilih gulungan yang dihitung</p>
+                  <p className="text-sm font-medium">
+                    {mode === 'kurangi' ? 'Pilih gulungan yang dikurangi' : 'Pilih gulungan yang dihitung'}
+                  </p>
                   {batchesQuery.isLoading ? (
                     <LoadingBlock label="Memuat gulungan" />
                   ) : (batchesQuery.data ?? []).length === 0 ? (
@@ -253,7 +285,36 @@ function SparepartOpname() {
 
               {(!needsBatch || batch) && (
                 <Form {...form}>
-                  <form onSubmit={form.handleSubmit((v) => mutation.mutate(v))} className="grid gap-4">
+                  <form
+                    onSubmit={form.handleSubmit((v) => {
+                      if (physical === null) return;
+                      mutation.mutate({ physicalQty: physical, note: v.note });
+                    })}
+                    className="grid gap-4"
+                  >
+                    <div role="group" aria-label="Cara mengisi" className="flex gap-2">
+                      {(
+                        [
+                          ['fisik', 'Sisa fisik'],
+                          ['kurangi', 'Kurangi sebanyak'],
+                        ] as const
+                      ).map(([value, label]) => (
+                        <Button
+                          key={value}
+                          type="button"
+                          size="sm"
+                          variant={mode === value ? 'default' : 'outline'}
+                          aria-pressed={mode === value}
+                          className="cursor-pointer"
+                          onClick={() => {
+                            setMode(value);
+                            form.setValue('amount', '');
+                          }}
+                        >
+                          {label}
+                        </Button>
+                      ))}
+                    </div>
                     <div className="flex items-center justify-between rounded-md border p-3">
                       <span className="text-sm text-muted-foreground">{needsBatch ? 'Stok sistem (gulungan ini)' : 'Stok sistem'}</span>
                       <span className="text-lg font-semibold">
@@ -262,17 +323,41 @@ function SparepartOpname() {
                     </div>
                     <FormField
                       control={form.control}
-                      name="physicalQty"
+                      name="amount"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Stok fisik ({selected.unit})</FormLabel>
-                          <FormControl>
-                            <Input inputMode="decimal" placeholder="Jumlah hasil hitung" autoFocus {...field} />
-                          </FormControl>
+                          <FormLabel>
+                            {mode === 'kurangi' ? `Dikurangi (${selected.unit})` : `Stok fisik (${selected.unit})`}
+                          </FormLabel>
+                          <div className="flex gap-2">
+                            <FormControl>
+                              <Input
+                                inputMode="decimal"
+                                placeholder={mode === 'kurangi' ? 'Jumlah yang dikurangi' : 'Jumlah hasil hitung'}
+                                autoFocus
+                                {...field}
+                              />
+                            </FormControl>
+                            {mode === 'kurangi' && systemQty > 0 && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                className="shrink-0 cursor-pointer"
+                                onClick={() => form.setValue('amount', String(systemQty), { shouldValidate: true })}
+                              >
+                                Habiskan semua
+                              </Button>
+                            )}
+                          </div>
                           <FormMessage />
                         </FormItem>
                       )}
                     />
+                    {inputError && (
+                      <p role="alert" className="text-sm text-destructive">
+                        {inputError}
+                      </p>
+                    )}
                     {delta !== null && (
                       <p
                         role="status"
@@ -282,9 +367,13 @@ function SparepartOpname() {
                             : 'bg-amber-500/15 text-amber-900 dark:text-amber-200'
                         }`}
                       >
-                        {delta === 0
-                          ? 'Sesuai dengan stok sistem.'
-                          : `Selisih ${delta > 0 ? '+' : ''}${delta} ${selected.unit}: stok sistem akan disetel ke ${Number(physicalRaw)}.`}
+                        {mode === 'kurangi'
+                          ? `Dikurangi ${amount} ${unitName}: sisa ${physical} ${unitName}.${
+                              physical === 0 && needsBatch ? ' Gulungan ini hilang dari daftar karena sisanya 0.' : ''
+                            }`
+                          : delta === 0
+                            ? 'Sesuai dengan stok sistem.'
+                            : `Selisih ${delta > 0 ? '+' : ''}${delta} ${unitName}: stok sistem akan disetel ke ${physical}.`}
                       </p>
                     )}
                     <FormField
@@ -301,7 +390,17 @@ function SparepartOpname() {
                       )}
                     />
                     <Button type="submit" disabled={mutation.isPending || delta === null}>
-                      {mutation.isPending ? 'Menyimpan...' : delta === 0 ? 'Simpan (sudah sesuai)' : delta === null ? 'Simpan opname' : `Koreksi stok ${delta > 0 ? '+' : ''}${delta}`}
+                      {mutation.isPending
+                        ? 'Menyimpan...'
+                        : mode === 'kurangi'
+                          ? delta === null
+                            ? 'Kurangi stok'
+                            : `Kurangi ${amount} ${unitName}`
+                          : delta === 0
+                            ? 'Simpan (sudah sesuai)'
+                            : delta === null
+                              ? 'Simpan opname'
+                              : `Koreksi stok ${delta > 0 ? '+' : ''}${delta}`}
                     </Button>
                   </form>
                 </Form>
