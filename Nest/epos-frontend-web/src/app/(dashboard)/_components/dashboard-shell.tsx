@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils';
 import type { SessionUser } from '@/lib/session';
+import { useTrackNavigation } from '@/lib/nav-history';
+import { useScrollRestoration } from '@/lib/scroll-restore';
 import { UserAvatar } from '@/components/user-avatar';
 import { isNavGroup, NAV_BY_ROLE, type NavItem } from './nav-config';
 import { NotificationBell } from './notification-bell';
@@ -170,6 +172,11 @@ export function DashboardShell({
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const menuButtonRef = React.useRef<HTMLButtonElement>(null);
   const navItems = NAV_BY_ROLE[user.role];
+  // Menghitung perpindahan halaman di tab ini: BackLink memakainya untuk tahu apakah riwayat browser aman dipakai.
+  useTrackNavigation();
+  // <main> adalah kontainer gulir (bukan jendela): posisinya dipulihkan sendiri saat kembali ke halaman sebelumnya.
+  const mainRef = React.useRef<HTMLElement>(null);
+  useScrollRestoration(mainRef);
 
   // Menu HP: Escape menutup dan fokus kembali ke tombol pemicunya (R-32).
   React.useEffect(() => {
@@ -291,7 +298,7 @@ export function DashboardShell({
             </Button>
           </div>
         )}
-        <main className="flex-1 overflow-y-auto p-4 md:p-6 print:h-auto print:overflow-visible print:p-0">
+        <main ref={mainRef} className="flex-1 overflow-y-auto p-4 md:p-6 print:h-auto print:overflow-visible print:p-0">
           {children}
         </main>
       </div>

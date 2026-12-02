@@ -3,6 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { isPageNumber, useUrlFilters, type FilterRules } from '@/lib/use-url-filters';
 import { useQuery } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
 
@@ -72,25 +73,45 @@ interface InvoicePage {
   totalPages: number;
 }
 
+// Kunci URL: pencarian, status, rentang tanggal, dan halaman (tombol Kembali dari detail invoice mengembalikannya).
+const INVOICE_FILTER_DEFAULTS = { q: '', status: 'all', dari: '', sampai: '', hal: '1' };
+const isDateKey = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
+const INVOICE_FILTER_RULES: FilterRules<typeof INVOICE_FILTER_DEFAULTS> = {
+  status: (v) => /^[a-z_]+$/.test(v),
+  dari: isDateKey,
+  sampai: isDateKey,
+  hal: isPageNumber,
+};
+
 export default function InvoicesPage() {
   const router = useRouter();
-  const [search, setSearch] = React.useState('');
-  const [debounced, setDebounced] = React.useState('');
-  const [status, setStatus] = React.useState<string>('all');
-  const [from, setFrom] = React.useState('');
-  const [to, setTo] = React.useState('');
-  const [page, setPage] = React.useState(1);
+  const [filters, setFilters] = useUrlFilters(INVOICE_FILTER_DEFAULTS, INVOICE_FILTER_RULES);
+  const search = filters.q;
+  const setSearch = (value: string) => setFilters({ q: value });
+  const status = filters.status;
+  // Filter apa pun berubah -> balik ke halaman 1, biar gak nyangkut di halaman yang udah gak ada hasilnya. Direset
+  // di setter (bukan di efek yang jalan saat halaman dibuka) supaya halaman yang dipulihkan dari URL tidak tertimpa.
+  const setStatus = (value: string) => setFilters({ status: value, hal: '1' });
+  const from = filters.dari;
+  const setFrom = (value: string) => setFilters({ dari: value, hal: '1' });
+  const to = filters.sampai;
+  const setTo = (value: string) => setFilters({ sampai: value, hal: '1' });
+  const page = Number(filters.hal);
+  const setPage = (value: number | ((prev: number) => number)) =>
+    setFilters({ hal: String(typeof value === 'function' ? value(page) : value) });
+  // Nilai awal dari URL supaya kueri pertama sudah memakai pencarian yang dipulihkan.
+  const [debounced, setDebounced] = React.useState(filters.q.trim());
 
   React.useEffect(() => {
-    const t = setTimeout(() => setDebounced(search.trim()), 300);
+    const next = search.trim();
+    // Tidak berubah (mis. nilai awal dari URL): jangan reset halaman, karena halaman yang dipulihkan harus bertahan.
+    if (next === debounced) return;
+    const t = setTimeout(() => {
+      setDebounced(next);
+      setFilters({ hal: '1' });
+    }, 300);
     return () => clearTimeout(t);
-  }, [search]);
-
-  // Filter apa pun berubah -> balik ke halaman 1, biar gak nyangkut di
-  // halaman yang udah gak ada hasilnya.
-  React.useEffect(() => {
-    setPage(1);
-  }, [debounced, status, from, to]);
+  }, [search, debounced, setFilters]);
 
   const params = new URLSearchParams({ page: String(page), pageSize: '20' });
   if (debounced) params.set('q', debounced);

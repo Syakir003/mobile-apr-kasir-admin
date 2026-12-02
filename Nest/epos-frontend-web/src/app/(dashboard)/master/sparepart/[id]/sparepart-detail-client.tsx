@@ -2,12 +2,13 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { BackLink } from '@/components/back-link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm, useFieldArray } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { toast } from 'sonner';
-import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 
 import { apiClient, ApiError } from '@/lib/api-client';
 import { useRole } from '@/lib/use-is-admin';
@@ -141,13 +142,7 @@ export function SparepartDetailClient({ sparepartId, isAdmin }: { sparepartId: s
   return (
     <div className="grid gap-6">
       <div>
-        <Link
-          href="/master/sparepart"
-          className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="size-4" />
-          Kembali ke daftar sparepart
-        </Link>
+        <BackLink fallbackHref="/master/sparepart" />
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">{sparepart.name}</h1>
           <Badge variant={sparepart.active ? 'success' : 'secondary'}>

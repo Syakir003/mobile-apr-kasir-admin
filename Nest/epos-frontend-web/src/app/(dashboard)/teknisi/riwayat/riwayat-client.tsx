@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api-client';
 import { statusLabel } from '@/lib/format';
 import type { Role } from '@/lib/session';
+import { isPageNumber, useUrlFilters, type FilterRules } from '@/lib/use-url-filters';
 import type { TechnicianJob } from '../queue/queue-client';
 import { statusBadgeVariant } from '../queue/queue-client';
 import { Badge } from '@/components/ui/badge';
@@ -22,8 +23,15 @@ interface HistoryPage {
   totalPages: number;
 }
 
+const RIWAYAT_FILTER_DEFAULTS = { hal: '1' };
+const RIWAYAT_FILTER_RULES: FilterRules<typeof RIWAYAT_FILTER_DEFAULTS> = { hal: isPageNumber };
+
 export function RiwayatClient({ role }: { role: Role }) {
-  const [page, setPage] = React.useState(1);
+  // Halaman riwayat hidup di URL (?hal=): tombol Kembali dari halaman job mengembalikan halaman yang tadi dibuka.
+  const [filters, setFilters] = useUrlFilters(RIWAYAT_FILTER_DEFAULTS, RIWAYAT_FILTER_RULES);
+  const page = Number(filters.hal);
+  const setPage = (value: number | ((prev: number) => number)) =>
+    setFilters({ hal: String(typeof value === 'function' ? value(page) : value) });
 
   // GET /technician-jobs/history di backend @Roles('teknisi') doang — admin
   // gak punya riwayat pribadi (job bukan "milik" admin manapun). Nav admin

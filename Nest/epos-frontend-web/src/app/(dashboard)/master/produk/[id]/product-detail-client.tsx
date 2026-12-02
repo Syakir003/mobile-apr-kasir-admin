@@ -2,13 +2,14 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { BackLink } from '@/components/back-link';
 import { useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { toast } from 'sonner';
-import { ArrowLeft, QrCode } from 'lucide-react';
+import { QrCode } from 'lucide-react';
 
 import { apiClient, ApiError } from '@/lib/api-client';
 import { formatDate, formatModal, formatRupiah } from '@/lib/format';
@@ -326,13 +327,7 @@ export function ProductDetailClient({ productId, isAdmin }: { productId: string;
   return (
     <div className="grid gap-6">
       <div>
-        <Link
-          href="/master/produk"
-          className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="size-4" />
-          Kembali ke daftar produk
-        </Link>
+        <BackLink fallbackHref="/master/produk" />
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">
             {isPackage && product.pairedProduct

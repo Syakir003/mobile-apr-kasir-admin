@@ -2,12 +2,13 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { BackLink } from '@/components/back-link';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { toast } from 'sonner';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, MessageCircle } from 'lucide-react';
+import { MessageCircle } from 'lucide-react';
 
 import { apiClient, ApiError } from '@/lib/api-client';
 import { requiredNumberField, trimmedOrUndefined } from '@/lib/form-number';
@@ -222,13 +223,7 @@ export function InvoiceDetailClient({ invoiceId }: { invoiceId: string }) {
 
   return (
     <div className="grid gap-6">
-      <Link
-        href="/invoices"
-        className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-      >
-        <ArrowLeft className="size-4" />
-        Kembali ke Riwayat Transaksi
-      </Link>
+      <BackLink fallbackHref="/invoices" className="mb-0 w-fit" />
 
       {/* Header status-first: nomor + status di atas, tiga angka tagihan
           sejajar di bawahnya. Tanpa blok warna penuh supaya angka yang

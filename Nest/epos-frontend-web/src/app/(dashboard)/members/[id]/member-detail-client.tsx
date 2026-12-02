@@ -2,10 +2,11 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { BackLink } from '@/components/back-link';
 import { UnitPartsList, type UnitPartProduct } from '@/components/ac-unit-parts';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ChevronRight, Pencil, Printer, Trash2 } from 'lucide-react';
+import { ChevronRight, Pencil, Printer, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { apiClient, ApiError } from '@/lib/api-client';
@@ -196,13 +197,7 @@ export function MemberDetailClient({
         />
       )}
       <div>
-        <Link
-          href="/members"
-          className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="size-4" />
-          Kembali ke daftar member
-        </Link>
+        <BackLink fallbackHref="/members" />
         <div className="flex items-center gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">{data.name}</h1>
           <Badge variant={data.active ? 'success' : 'secondary'}>

@@ -2,10 +2,10 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { BackLink } from '@/components/back-link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ArrowLeft, MoreHorizontal } from 'lucide-react';
+import { MoreHorizontal } from 'lucide-react';
 
 import { apiClient, ApiError } from '@/lib/api-client';
 import { formatDate } from '@/lib/format';
@@ -53,7 +53,6 @@ function dueLimitKey(): string {
 }
 
 export function MemberScheduleClient({ memberId }: { memberId: string }) {
-  const router = useRouter();
   const queryClient = useQueryClient();
   const [editing, setEditing] = React.useState<ScheduleItem | null>(null);
   const [sending, setSending] = React.useState<ScheduleItem | null>(null);
@@ -152,12 +151,6 @@ export function MemberScheduleClient({ memberId }: { memberId: string }) {
     else setChoosing(true);
   }
 
-  // Kembali ke daftar dengan pencarian/filter/halaman yang tadi dipakai (tersimpan di URL daftar).
-  function goBack() {
-    if (window.history.length > 1) router.back();
-    else router.push('/reminder-wa');
-  }
-
   const statusCounts = STATUS_ORDER.map((st) => ({ st, n: items.filter((u) => u.status === st).length })).filter(
     (c) => c.n > 0,
   );
@@ -165,14 +158,7 @@ export function MemberScheduleClient({ memberId }: { memberId: string }) {
   return (
     <div className="grid gap-4">
       <div>
-        <button
-          type="button"
-          onClick={goBack}
-          className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="size-4" />
-          Kembali
-        </button>
+        <BackLink fallbackHref="/reminder-wa" />
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">{member?.name ?? 'Jadwal servis pelanggan'}</h1>
           {member?.waOptOut && <Badge variant="secondary">Opt-out WA</Badge>}

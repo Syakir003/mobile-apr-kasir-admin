@@ -1,8 +1,8 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import Link from 'next/link';
-import { ArrowLeft, Pencil } from 'lucide-react';
+import { BackLink } from '@/components/back-link';
+import { Pencil } from 'lucide-react';
 
 import { formatDate, formatDateTime, statusLabel } from '@/lib/format';
 import { Badge } from '@/components/ui/badge';
@@ -87,13 +87,7 @@ export function AcUnitDetailView({
     <div className="grid gap-6">
       <div>
         {member && (
-          <Link
-            href={`/members/${member.id}`}
-            className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-          >
-            <ArrowLeft className="size-4" />
-            Kembali ke {member.name}
-          </Link>
+          <BackLink fallbackHref={`/members/${member.id}`} />
         )}
         <h1 className="text-2xl font-semibold tracking-tight">
           {[unit.brand, unit.model].filter(Boolean).join(' ') || unitPartsTitle(unit) || 'Unit AC'}

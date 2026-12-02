@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
+import { isPageNumber, useUrlFilters, type FilterRules } from '@/lib/use-url-filters';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -120,24 +121,36 @@ const emptyCreateValues: CreateMemberValues = {
   mainLocationName: '',
 };
 
+// Kunci URL: pencarian dan halaman daftar (tombol Kembali dari detail member mengembalikannya).
+const MEMBER_FILTER_DEFAULTS = { q: '', hal: '1' };
+const MEMBER_FILTER_RULES: FilterRules<typeof MEMBER_FILTER_DEFAULTS> = { hal: isPageNumber };
+
 export default function MembersPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const [search, setSearch] = React.useState('');
-  const [debounced, setDebounced] = React.useState('');
-  const [page, setPage] = React.useState(1);
+  const [filters, setFilters] = useUrlFilters(MEMBER_FILTER_DEFAULTS, MEMBER_FILTER_RULES);
+  const search = filters.q;
+  const setSearch = (value: string) => setFilters({ q: value });
+  const page = Number(filters.hal);
+  const setPage = (value: number) => setFilters({ hal: String(value) });
+  // Nilai awal dari URL supaya kueri pertama sudah memakai pencarian yang dipulihkan.
+  const [debounced, setDebounced] = React.useState(filters.q.trim());
   const [createOpen, setCreateOpen] = React.useState(false);
   const [pendingDuplicate, setPendingDuplicate] = React.useState<
     CreateMemberResult['existingMember'] | null
   >(null);
 
   React.useEffect(() => {
+    const next = search.trim();
+    // Tidak berubah (mis. nilai awal dari URL): jangan reset halaman, karena halaman yang dipulihkan harus bertahan.
+    if (next === debounced) return;
     const t = setTimeout(() => {
-      setDebounced(search.trim());
+      setDebounced(next);
       setPage(1); // kata pencarian berubah -> mulai dari halaman 1
     }, 300);
     return () => clearTimeout(t);
-  }, [search]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- setPage hanya membungkus setFilters yang stabil
+  }, [search, debounced]);
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['members', debounced, page],

@@ -4,6 +4,7 @@ import { unitPartsText, type UnitPartProduct } from '@/components/ac-unit-parts'
 import * as React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useUrlFilters, type FilterRules } from '@/lib/use-url-filters';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarCheck,
@@ -437,18 +438,34 @@ function DistanceBadge({
   );
 }
 
+// Kunci URL tab dan filter (nilai bawaan tidak ditulis ke alamat). Spec: docs/superpowers/specs/2026-12-02-kembali-mengingat-filter-design.md
+const QUEUE_FILTER_DEFAULTS = { tab: 'aktif', teknisi: 'all', q: '', hari: 'all', urut: 'default' };
+const QUEUE_FILTER_RULES: FilterRules<typeof QUEUE_FILTER_DEFAULTS> = {
+  tab: ['aktif', 'review', 'selesai'],
+  urut: ['default', 'nearest'],
+  hari: (v) => ['all', 'today', 'tomorrow', 'week'].includes(v) || /^\d{4}-\d{2}-\d{2}$/.test(v),
+};
+
 export function TeknisiQueueClient({ role }: { role: Role }) {
   const isTeknisi = role === 'teknisi';
   const isAdmin = role === 'admin';
   const router = useRouter();
-  const [statusTab, setStatusTab] = React.useState<StatusTab>('aktif');
+  // Tab, filter, pencarian, dan urutan hidup di URL: tombol Kembali dari halaman job mengembalikan tampilan persis
+  // seperti saat ditinggalkan. Mode pilih Cetak QR di bawah sengaja tetap state biasa (sementara).
+  const [filters, setFilters] = useUrlFilters(QUEUE_FILTER_DEFAULTS, QUEUE_FILTER_RULES);
+  const statusTab = filters.tab as StatusTab;
+  const setStatusTab = (tab: StatusTab) => setFilters({ tab });
   // Filter teknisi: 'all' | NO_TECHNICIAN | id teknisi. Hanya untuk admin & kasir (teknisi hanya melihat jobnya sendiri).
-  const [technicianFilter, setTechnicianFilter] = React.useState('all');
+  const technicianFilter = filters.teknisi;
+  const setTechnicianFilter = (value: string) => setFilters({ teknisi: value });
   // Pencarian + filter hari (jadwal). Tanggal "hari ini" dikunci saat halaman dibuka (WIB).
-  const [query, setQuery] = React.useState('');
-  const [dayFilter, setDayFilter] = React.useState<DayFilter>('all');
+  const query = filters.q;
+  const setQuery = (value: string) => setFilters({ q: value });
+  const dayFilter: DayFilter = filters.hari;
+  const setDayFilter = (value: DayFilter) => setFilters({ hari: value });
   const [todayKey] = React.useState(() => wibDateKey(new Date()));
-  const [sortMode, setSortMode] = React.useState<SortMode>('default');
+  const sortMode = filters.urut as SortMode;
+  const setSortMode = (value: SortMode) => setFilters({ urut: value });
   // Jumlah pembaruan data jarak saat pencarian ulang dimulai; batas MAX_DISTANCE_POLLS dihitung dari titik ini.
   const [pollBase, setPollBase] = React.useState(0);
   // Cetak QR massal: tombol "Cetak QR" di samping tombol muat ulang mengaktifkan mode pilih (kotak centang muncul di

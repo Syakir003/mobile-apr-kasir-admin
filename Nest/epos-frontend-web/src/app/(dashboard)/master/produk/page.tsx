@@ -3,6 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { isPageNumber, useUrlFilters, type FilterRules } from '@/lib/use-url-filters';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -369,6 +370,13 @@ function PairPicker({
   );
 }
 
+// Kunci URL: status, pencarian, merek, dan halaman (tombol Kembali dari detail produk mengembalikannya).
+const PRODUK_FILTER_DEFAULTS = { status: 'active', q: '', merek: 'all', hal: '1' };
+const PRODUK_FILTER_RULES: FilterRules<typeof PRODUK_FILTER_DEFAULTS> = {
+  status: ['active', 'inactive', 'all'],
+  hal: isPageNumber,
+};
+
 export default function ProdukPage() {
   // Gudang boleh menambah (harga Ritel saja); ubah & hapus admin saja.
   const role = useRole();
@@ -378,9 +386,17 @@ export default function ProdukPage() {
   const queryClient = useQueryClient();
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<Product | null>(null);
-  const [status, setStatus] = React.useState<MasterDataStatus>('active');
-  const [search, setSearch] = React.useState('');
-  const [brand, setBrand] = React.useState('all');
+  // Status, pencarian, merek, dan halaman hidup di URL. Halaman direset di setter (bukan saat render) supaya halaman
+  // yang dipulihkan dari URL tidak tertimpa; halaman yang melewati batas dijaga clamp di ProductTable.
+  const [filters, setFilters] = useUrlFilters(PRODUK_FILTER_DEFAULTS, PRODUK_FILTER_RULES);
+  const status = filters.status as MasterDataStatus;
+  const setStatus = (value: MasterDataStatus) => setFilters({ status: value, hal: '1' });
+  const search = filters.q;
+  const setSearch = (value: string) => setFilters({ q: value, hal: '1' });
+  const brand = filters.merek;
+  const setBrand = (value: string) => setFilters({ merek: value, hal: '1' });
+  const page = Number(filters.hal);
+  const setPage = (value: number) => setFilters({ hal: String(value) });
   const [deactivating, setDeactivating] = React.useState<Product | null>(null);
   const [fixing, setFixing] = React.useState<Product | null>(null);
   // BARU (2026-09-25) — pilihan jenis input pas Tambah Produk: unit tunggal
@@ -866,6 +882,8 @@ export default function ProdukPage() {
         products={data}
         search={search}
         brand={brand}
+        page={page}
+        onPage={setPage}
         isLoading={isLoading}
         isError={isError}
         isAdmin={isAdmin}
@@ -1435,6 +1453,8 @@ function ProductTable({
   products,
   search,
   brand,
+  page,
+  onPage,
   isLoading,
   isError,
   isAdmin,
@@ -1452,6 +1472,9 @@ function ProductTable({
   products: Product[] | undefined;
   search: string;
   brand: string;
+  /** Halaman aktif (dari URL, dipegang induk) dan pengubahnya. */
+  page: number;
+  onPage: (page: number) => void;
   isLoading: boolean;
   isError: boolean;
   onEdit: (p: Product) => void;
@@ -1466,7 +1489,6 @@ function ProductTable({
   // nongol di sini sebagai row terpisah). Hook ini WAJIB dipanggil sebelum
   // early-return di bawah (Rules of Hooks).
   const [expandedId, setExpandedId] = React.useState<string | null>(null);
-  const [page, setPage] = React.useState(1);
   const pairedOutdoorIds = React.useMemo(
     () => new Set((products ?? []).filter((p) => p.pairedProductId).map((p) => p.pairedProductId as string)),
     [products],
@@ -1497,15 +1519,6 @@ function ProductTable({
       .filter((p) => !pairedOutdoorIds.has(p.id))
       .filter((p) => matches(p) || matches(p.pairedProductId ? productsById.get(p.pairedProductId) : undefined));
   }, [products, pairedOutdoorIds, productsById, search, brand]);
-  // Balik ke halaman 1 saat pencarian/filter merek berubah (reset saat render,
-  // bukan di effect). Halaman yang melewati batas dijaga clamp di bawah.
-  const filterKey = `${search}|${brand}`;
-  const [prevFilterKey, setPrevFilterKey] = React.useState(filterKey);
-  if (prevFilterKey !== filterKey) {
-    setPrevFilterKey(filterKey);
-    setPage(1);
-  }
-
   if (isLoading) {
     return <LoadingBlock label="Memuat produk" />;
   }
@@ -1732,7 +1745,7 @@ function ProductTable({
         </TableBody>
       </Table>
     </div>
-    <PaginationFooter page={currentPage} totalPages={totalPages} total={topLevelProducts.length} noun="produk" onPage={setPage} />
+    <PaginationFooter page={currentPage} totalPages={totalPages} total={topLevelProducts.length} noun="produk" onPage={onPage} />
     </>
   );
 }

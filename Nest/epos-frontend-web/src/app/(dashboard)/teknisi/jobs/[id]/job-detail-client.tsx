@@ -3,11 +3,11 @@
 import { UnitPartsList, hasUnitParts, type UnitPartProduct } from '@/components/ac-unit-parts';
 import * as React from 'react';
 import Link from 'next/link';
+import { BackLink } from '@/components/back-link';
 import { useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
   ArrowDown,
-  ArrowLeft,
   Camera,
   CheckCircle2,
   ChevronDown,
@@ -705,13 +705,7 @@ export function JobDetailClient({
       )}
       {!embedded && (
         <div>
-          <Link
-            href="/teknisi/queue"
-            className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-          >
-            <ArrowLeft className="size-4" />
-            Kembali
-          </Link>
+          <BackLink fallbackHref="/teknisi/queue" />
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-2xl font-semibold tracking-tight">
               {job.member?.name || (job.unit ? [job.unit.brand, job.unit.model].filter(Boolean).join(' ') || 'Unit AC' : 'Job servis')}
@@ -1423,13 +1417,7 @@ function MultiUnitJobView({ job, role }: { job: JobDetail; role: Role }) {
         />
       )}
       <div>
-        <Link
-          href="/teknisi/queue"
-          className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="size-4" />
-          Kembali
-        </Link>
+        <BackLink fallbackHref="/teknisi/queue" />
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">{job.member?.name || 'Servis banyak unit AC'}</h1>
           <Badge variant="secondary">{entries.length} unit AC</Badge>

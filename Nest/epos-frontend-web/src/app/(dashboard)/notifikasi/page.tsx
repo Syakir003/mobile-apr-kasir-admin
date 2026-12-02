@@ -15,5 +15,8 @@ export default async function NotifikasiPage({
   const asked = Array.isArray(raw) ? raw[0] : raw;
   const role = session.user.role;
   const initialTab: NotificationTab = asked && isTabForRole(role, asked) ? asked : 'semua';
-  return <NotifikasiClient role={role} initialTab={initialTab} />;
+  // key: tautan "Lihat semua notifikasi" di bel membawa ?tab= berbeda saat halaman ini sudah terbuka (navigasi
+  // sungguhan, server merender ulang), dan klien perlu dimuat ulang dari URL baru. Tulisan klien ke URL (replaceState)
+  // tidak memicu render ulang server, jadi tab yang diklik tidak ikut mengganti key.
+  return <NotifikasiClient key={initialTab} role={role} />;
 }
