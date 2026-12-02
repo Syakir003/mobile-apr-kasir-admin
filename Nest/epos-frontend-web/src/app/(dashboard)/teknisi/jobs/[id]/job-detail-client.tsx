@@ -121,6 +121,8 @@ interface JobDetail {
   reviewNote: string | null;
   startedAt: string | null;
   completedAt: string | null;
+  /** Saat teknisi mengajukan selesai; null bila belum, sudah dikembalikan, atau pengajuan lama tanpa catatan. */
+  submittedAt?: string | null;
   member: { id: string; name: string; phone: string | null; address: string | null; mapsUrl?: string | null } | null;
   unit: {
     id: string;
@@ -535,8 +537,11 @@ export function JobDetailClient({
                   value={`Mulai pertama ${formatDateTime(job.startedAt)} (teknisi sebelumnya)`}
                 />
               )}
+              {job.submittedAt && (
+                <DetailRow label="Diselesaikan teknisi" value={formatDateTime(job.submittedAt)} />
+              )}
               {job.completedAt && (
-                <DetailRow label="Selesai" value={formatDateTime(job.completedAt)} />
+                <DetailRow label="Disetujui" value={formatDateTime(job.completedAt)} />
               )}
               {job.reviewNote && !returnedToTeknisi && (
                 <DetailRow label="Catatan Pengembalian" value={job.reviewNote} />
@@ -947,6 +952,8 @@ export function JobDetailClient({
                     onEnabledChange={setRemindOn}
                     days={remindDaysValue}
                     onDaysChange={setRemindDays}
+                    baseDate={job.submittedAt ? new Date(job.submittedAt) : undefined}
+                    baseLabel={job.submittedAt ? 'diselesaikan teknisi' : undefined}
                   />
                 )}
                 {!priced && (
@@ -1722,6 +1729,8 @@ function MultiUnitJobView({ job, role }: { job: JobDetail; role: Role }) {
                         onEnabledChange={(on) => setSched((s) => ({ ...s, [j.id]: { on, days: s[j.id]?.days ?? null } }))}
                         days={schedDays(j)}
                         onDaysChange={(days) => setSched((s) => ({ ...s, [j.id]: { on: s[j.id]?.on ?? null, days } }))}
+                        baseDate={j.submittedAt ? new Date(j.submittedAt) : undefined}
+                        baseLabel={j.submittedAt ? 'diselesaikan teknisi' : undefined}
                       />
                     </div>
                   ))}

@@ -1588,7 +1588,14 @@ export class TechnicianJobsService {
    * sebelumnya (atau setelahnya) tetap konsisten dengan hasil akhir count
    * di bawah karena dihitung di dalam transaction yang sama, setelah lock.
    */
-  private async submitJobInTx(tx: Prisma.TransactionClient, jobId: string, actorId: string, role: Role) {
+  private async submitJobInTx(
+    tx: Prisma.TransactionClient,
+    jobId: string,
+    actorId: string,
+    role: Role,
+    // Waktu pengajuan dicatat di job (acuan jadwal pengingat servis); satu order memakai satu waktu yang sama.
+    submittedAt: Date = new Date(),
+  ) {
     await tx.$executeRaw`SELECT id FROM technician_jobs WHERE id = ${jobId} FOR UPDATE`;
     const job = await tx.technicianJob.findUnique({ where: { id: jobId } });
     if (!job) throw new NotFoundException('Job tidak ditemukan');
@@ -1645,6 +1652,7 @@ export class TechnicianJobsService {
       data: {
         status: TechnicianJobStatus.menunggu_review,
         reviewNote: null,
+        submittedAt,
         updatedAt: new Date(),
       },
     });
@@ -1721,9 +1729,10 @@ export class TechnicianJobsService {
         throw new BadRequestException('Tidak ada unit yang bisa diajukan selesai (belum dimulai atau sudah diajukan).');
       }
       let target: { status: TechnicianJobStatus } | null = null;
+      const submittedAt = new Date();
       for (const j of toSubmit) {
         try {
-          const result = await this.submitJobInTx(tx, j.id, actorId, role);
+          const result = await this.submitJobInTx(tx, j.id, actorId, role, submittedAt);
           if (j.id === jobId) target = result;
         } catch (e) {
           if (e instanceof BadRequestException) {
@@ -1829,9 +1838,12 @@ export class TechnicianJobsService {
         };
         let nextService: Date | null = null;
         if (schedule.touch) {
-          unitData.lastServiceDate = now;
+          // Pekerjaan selesai saat teknisi mengajukan, bukan saat admin menyetujui (admin bisa terlambat berhari-hari).
+          // Job lama tanpa catatan waktu pengajuan memakai waktu persetujuan seperti sebelumnya.
+          const doneAt = job.submittedAt ?? now;
+          unitData.lastServiceDate = doneAt;
           if (schedule.enabled) {
-            nextService = addDays(now, schedule.intervalDays);
+            nextService = addDays(doneAt, schedule.intervalDays);
             unitData.reminderEnabled = true;
             unitData.serviceIntervalDays = schedule.intervalDays;
             unitData.nextServiceDate = nextService;
@@ -2014,7 +2026,12 @@ export class TechnicianJobsService {
       if (!base) throw new NotFoundException('Job tidak ditemukan');
       const moved = await this.prisma.technicianJob.updateMany({
         where: { orderId: base.orderId, status: TechnicianJobStatus.menunggu_review },
-        data: { status: TechnicianJobStatus.sedang_dikerjakan, reviewNote: note.trim(), updatedAt: new Date() },
+        data: {
+          status: TechnicianJobStatus.sedang_dikerjakan,
+          reviewNote: note.trim(),
+          submittedAt: null,
+          updatedAt: new Date(),
+        },
       });
       if (moved.count === 0) {
         throw new BadRequestException('Tidak ada unit yang menunggu review untuk dikembalikan');
@@ -2036,6 +2053,7 @@ export class TechnicianJobsService {
       data: {
         status: TechnicianJobStatus.sedang_dikerjakan,
         reviewNote: note.trim(),
+        submittedAt: null,
         updatedAt: new Date(),
       },
     });

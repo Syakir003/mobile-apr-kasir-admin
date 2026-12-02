@@ -867,6 +867,10 @@ model TechnicianJob {
   notes         String?
   startedAt     DateTime? @map("started_at")
   completedAt   DateTime? @map("completed_at")
+  // Saat teknisi menekan Ajukan Selesai (job jadi menunggu_review); dikosongkan lagi bila admin mengembalikan job.
+  // Acuan "servis terakhir" dan jadwal pengingat berikutnya: admin sering menyetujui berhari-hari kemudian,
+  // padahal pekerjaannya sudah selesai sejak teknisi mengajukan. completedAt tetap = saat admin menyetujui.
+  submittedAt   DateTime? @map("submitted_at")
   // Diisi Admin saat sendBack() (job dikembalikan dari menunggu_review ke
   // sedang_dikerjakan) — dikosongkan lagi tiap kali teknisi submitForReview()
   // ulang, biar gak nyangkut catatan lama. Lihat plan

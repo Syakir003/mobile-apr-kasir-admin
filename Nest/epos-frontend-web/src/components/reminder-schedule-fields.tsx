@@ -65,6 +65,7 @@ export function ReminderScheduleFields({
   days,
   onDaysChange,
   baseDate,
+  baseLabel,
   disabled,
   title = 'Ingatkan servis berikutnya',
 }: {
@@ -74,6 +75,8 @@ export function ReminderScheduleFields({
   onDaysChange: (v: string) => void;
   /** Tanggal acuan buat preview jadwal (default: hari ini). */
   baseDate?: Date;
+  /** Penjelasan tanggal acuan bila bukan hari ini, mis. "diselesaikan teknisi"; tampil bersama baseDate. */
+  baseLabel?: string;
   disabled?: boolean;
   title?: string;
 }) {
@@ -99,8 +102,14 @@ export function ReminderScheduleFields({
 
       {enabled ? (
         <div className="grid gap-2">
+          {baseDate && baseLabel && (
+            <p className="text-xs text-muted-foreground">
+              {baseLabel.charAt(0).toUpperCase() + baseLabel.slice(1)} pada{' '}
+              <span className="font-medium text-foreground">{formatDate(baseDate)}</span>
+            </p>
+          )}
           <label htmlFor={`${uid}-days`} className="text-xs text-muted-foreground">
-            Servis berikutnya (hari dari sekarang)
+            Servis berikutnya (hari {baseDate && baseLabel ? `sejak ${baseLabel}` : 'dari sekarang'})
           </label>
           <div className="flex flex-wrap items-center gap-2">
             <Input
