@@ -10,6 +10,7 @@ import { SaveWaTemplatesDto } from './dto/save-wa-templates.dto';
 import { ScheduleQueryDto } from './dto/schedule-query.dto';
 import { ServiceScheduleService } from './service-schedule.service';
 import { SetUnitIntervalDto } from './dto/set-unit-interval.dto';
+import { SendMemberRemindersDto } from './dto/send-member-reminders.dto';
 
 /** Halaman "Pengingat WA" (admin) — padanan reminder_settings_screen.dart +
  * reminder_template_screen.dart mobile, digabung jadi 1 halaman 2 tab di web. */
@@ -40,6 +41,17 @@ export class RemindersController {
   @Post('units/:unitId/send-now')
   sendNow(@Param('unitId') unitId: string, @CurrentUser() user: CurrentUserPayload) {
     return this.schedule.sendNow(unitId, user.sub);
+  }
+
+  // Kirim pengingat manual untuk beberapa set AC milik 1 pelanggan, dirangkum per (jenis, tanggal jatuh tempo).
+  @Roles('admin')
+  @Post('members/:memberId/send-now')
+  sendNowForMember(
+    @Param('memberId') memberId: string,
+    @Body() dto: SendMemberRemindersDto,
+    @CurrentUser() user: CurrentUserPayload,
+  ) {
+    return this.schedule.sendNowForMember(memberId, dto.unitIds, user.sub);
   }
 
   @Roles('admin', 'kasir')

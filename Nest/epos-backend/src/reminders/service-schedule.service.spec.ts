@@ -230,3 +230,136 @@ describe('ServiceScheduleService.schedule (filter pelanggan)', () => {
     expect(prisma.memberAcUnit.findMany.mock.calls[0][0].where.memberId).toBe('m1');
   });
 });
+
+// ---- kirim manual banyak unit (dirangkum) ----
+
+describe('ServiceScheduleService.sendNowForMember', () => {
+  const day = (n: number) => new Date(Date.now() + n * 86400000);
+
+  function buildMulti(units: Record<string, unknown>[], recentLogs: { unitIds: string[]; createdAt: Date }[] = []) {
+    const prisma = {
+      memberAcUnit: {
+        findMany: jest.fn().mockImplementation(({ where }) =>
+          Promise.resolve(units.filter((u) => (where.id.in as string[]).includes(u.id as string))),
+        ),
+      },
+      whatsappLog: { findMany: jest.fn().mockResolvedValue(recentLogs) },
+      auditLog: { create: jest.fn().mockResolvedValue({}) },
+    };
+    let n = 0;
+    const whatsapp = {
+      createPendingTx: jest.fn().mockImplementation(() => Promise.resolve({ id: `log${++n}` })),
+      sendPendingLog: jest.fn().mockResolvedValue({ status: 'terkirim', error: null, sentAt: new Date() }),
+    };
+    const reminders = { buildBodyTx: jest.fn().mockResolvedValue('isi pesan') };
+    const svc = new ServiceScheduleService(prisma as never, whatsapp as never, reminders as never);
+    return { svc, prisma, whatsapp, reminders };
+  }
+
+  it('unit yang tidak ditemukan -> 404', async () => {
+    const { svc } = buildMulti([unit({ id: 'a' })]);
+    await expect(svc.sendNowForMember('m1', ['a', 'zzz'], 'adm')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('unit milik pelanggan lain -> 400, tidak ada yang dikirim', async () => {
+    const { svc, whatsapp } = buildMulti([unit({ id: 'a' }), unit({ id: 'b', memberId: 'm2' })]);
+    await expect(svc.sendNowForMember('m1', ['a', 'b'], 'adm')).rejects.toBeInstanceOf(BadRequestException);
+    expect(whatsapp.createPendingTx).not.toHaveBeenCalled();
+  });
+
+  it('pelanggan opt-out -> 400', async () => {
+    const member = { id: 'm1', name: 'B', phone: '0812345678', waOptOut: true, active: true };
+    const { svc, whatsapp } = buildMulti([unit({ id: 'a', member })]);
+    await expect(svc.sendNowForMember('m1', ['a'], 'adm')).rejects.toBeInstanceOf(BadRequestException);
+    expect(whatsapp.createPendingTx).not.toHaveBeenCalled();
+  });
+
+  it('satu unit tidak memenuhi syarat -> 400 menyebut unitnya, tidak ada yang dikirim', async () => {
+    const { svc, whatsapp } = buildMulti([
+      unit({ id: 'a', brand: 'Daikin', model: 'X1' }),
+      unit({ id: 'b', brand: 'LG', model: 'Y2', reminderEnabled: false }),
+    ]);
+    await expect(svc.sendNowForMember('m1', ['a', 'b'], 'adm')).rejects.toThrow(/LG Y2.*dimatikan/);
+    expect(whatsapp.createPendingTx).not.toHaveBeenCalled();
+  });
+
+  it('unit dengan jenis & tanggal jatuh tempo sama -> SATU pesan berisi semua unit', async () => {
+    const due = day(2);
+    const { svc, whatsapp, reminders } = buildMulti([
+      unit({ id: 'a', nextServiceDate: due }),
+      unit({ id: 'b', nextServiceDate: due }),
+    ]);
+    const res = await svc.sendNowForMember('m1', ['a', 'b'], 'adm');
+    expect(whatsapp.createPendingTx).toHaveBeenCalledTimes(1);
+    expect(whatsapp.createPendingTx.mock.calls[0][1]).toMatchObject({
+      memberId: 'm1',
+      kind: 'reminder_h3',
+      unitIds: ['a', 'b'],
+      phone: '6281234567890',
+      sentById: 'adm',
+    });
+    expect(reminders.buildBodyTx.mock.calls[0][3]).toEqual(['a', 'b']);
+    expect(whatsapp.sendPendingLog).toHaveBeenCalledTimes(1);
+    expect(res.messages).toHaveLength(1);
+    expect(res.messages[0]).toMatchObject({ kind: 'reminder_h3', unitIds: ['a', 'b'], status: 'terkirim' });
+    expect(res.skipped).toEqual([]);
+  });
+
+  it('tanggal jatuh tempo berbeda -> pesan terpisah, urut dari tanggal terdekat', async () => {
+    const { svc, whatsapp } = buildMulti([
+      unit({ id: 'a', nextServiceDate: day(5) }),
+      unit({ id: 'b', nextServiceDate: day(2) }),
+    ]);
+    const res = await svc.sendNowForMember('m1', ['a', 'b'], 'adm');
+    expect(whatsapp.createPendingTx).toHaveBeenCalledTimes(2);
+    expect(res.messages.map((m) => m.unitIds)).toEqual([['b'], ['a']]);
+  });
+
+  it('jadwal lewat (h7) dan jadwal depan (h3) -> dua pesan beda jenis', async () => {
+    const { svc } = buildMulti([
+      unit({ id: 'a', nextServiceDate: day(3) }),
+      unit({ id: 'b', nextServiceDate: day(-4) }),
+    ]);
+    const res = await svc.sendNowForMember('m1', ['a', 'b'], 'adm');
+    expect(res.messages.map((m) => m.kind)).toEqual(['reminder_h7', 'reminder_h3']);
+  });
+
+  it('unit yang baru dikirimi (< 24 jam) DILEWATI, unit lain tetap terkirim', async () => {
+    const due = day(2);
+    const sentAt = new Date(Date.now() - 3600 * 1000);
+    const { svc, whatsapp } = buildMulti(
+      [
+        unit({ id: 'a', brand: 'Daikin', model: 'X1', nextServiceDate: due }),
+        unit({ id: 'b', brand: 'LG', model: 'Y2', roomLocation: 'Kamar', nextServiceDate: due }),
+        unit({ id: 'c', nextServiceDate: due }),
+      ],
+      [{ unitIds: ['b'], createdAt: sentAt }],
+    );
+    const res = await svc.sendNowForMember('m1', ['a', 'b', 'c'], 'adm');
+    expect(whatsapp.createPendingTx).toHaveBeenCalledTimes(1);
+    expect(whatsapp.createPendingTx.mock.calls[0][1].unitIds).toEqual(['a', 'c']);
+    expect(res.skipped).toEqual([{ unitId: 'b', label: 'LG Y2 (Kamar)', lastSentAt: sentAt }]);
+  });
+
+  it('semua unit terpilih baru dikirimi -> tidak ada pesan, semua dilaporkan dilewati', async () => {
+    const sentAt = new Date(Date.now() - 3600 * 1000);
+    const { svc, whatsapp } = buildMulti(
+      [unit({ id: 'a' }), unit({ id: 'b' })],
+      [{ unitIds: ['a', 'b'], createdAt: sentAt }],
+    );
+    const res = await svc.sendNowForMember('m1', ['a', 'b'], 'adm');
+    expect(whatsapp.createPendingTx).not.toHaveBeenCalled();
+    expect(res.messages).toEqual([]);
+    expect(res.skipped.map((x) => x.unitId)).toEqual(['a', 'b']);
+  });
+
+  it('satu pesan gagal dibuat tidak menggagalkan pesan lain', async () => {
+    const { svc, whatsapp } = buildMulti([
+      unit({ id: 'a', nextServiceDate: day(2) }),
+      unit({ id: 'b', nextServiceDate: day(5) }),
+    ]);
+    whatsapp.createPendingTx.mockResolvedValueOnce(null);
+    const res = await svc.sendNowForMember('m1', ['a', 'b'], 'adm');
+    expect(res.messages.map((m) => m.status)).toEqual(['gagal', 'terkirim']);
+  });
+});

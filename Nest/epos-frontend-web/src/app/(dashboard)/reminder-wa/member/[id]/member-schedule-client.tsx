@@ -54,8 +54,11 @@ function dueLimitKey(): string {
 
 export function MemberScheduleClient({ memberId }: { memberId: string }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [editing, setEditing] = React.useState<ScheduleItem | null>(null);
   const [sending, setSending] = React.useState<ScheduleItem | null>(null);
+  // Dialog pilihan "unit dicentang" atau "semua jatuh tempo" untuk Kirim Pengingat banyak unit.
+  const [choosing, setChoosing] = React.useState(false);
   // Unit yang dipilih untuk Buat Job Servis. null = admin belum mengubah apa pun, jadi yang tercentang = unit jatuh tempo.
   const [picked, setPicked] = React.useState<Set<string> | null>(null);
 
@@ -91,6 +94,62 @@ export function MemberScheduleClient({ memberId }: { memberId: string }) {
   }
   function toggleAll(on: boolean) {
     setPicked(on ? new Set(selectableIds) : new Set());
+  }
+
+  // Kirim pengingat banyak unit: dirangkum backend per (jenis, tanggal jatuh tempo); unit yang baru dikirimi dilewati.
+  const checkedItems = items.filter((u) => selectedList.includes(u.id));
+  const dueItems = items.filter((u) => dueIds.includes(u.id));
+  const sendMany = useMutation({
+    mutationFn: (unitIds: string[]) =>
+      apiClient.post<SendManyResult>(`/reminders/members/${encodeURIComponent(memberId)}/send-now`, { unitIds }),
+    onSuccess: (res) => {
+      const ok = res.messages.filter((m) => m.status === 'terkirim');
+      const bad = res.messages.filter((m) => m.status !== 'terkirim');
+      const okUnits = ok.reduce((n, m) => n + m.unitIds.length, 0);
+      const skippedInfo =
+        res.skipped.length > 0
+          ? {
+              description: `${res.skipped.length} unit dilewati karena pengingatnya baru dikirim dan belum lewat 24 jam: ${res.skipped
+                .map((x) => x.label)
+                .join(', ')}.`,
+              duration: 10000,
+            }
+          : undefined;
+      if (res.messages.length === 0) {
+        toast.warning('Tidak ada pengingat yang dikirim.', skippedInfo);
+      } else if (bad.length === 0) {
+        toast.success(`Pengingat untuk ${okUnits} unit terkirim dalam ${ok.length} pesan.`, skippedInfo);
+      } else {
+        toast.warning(
+          `${ok.length} pesan terkirim, ${bad.length} belum terkirim: ${bad[0].error ?? 'alasan tidak diketahui'}`,
+          skippedInfo,
+        );
+      }
+      queryClient.invalidateQueries({ queryKey: ['reminders', 'schedule'] });
+      queryClient.invalidateQueries({ queryKey: ['whatsapp-logs'] });
+      setChoosing(false);
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Gagal mengirim pengingat.'),
+  });
+
+  // Nomor/opt-out sama untuk semua unit satu pelanggan, jadi cukup dicek sekali.
+  const sendBlocked = !member
+    ? null
+    : !member.phone
+      ? 'Pelanggan tidak punya nomor HP'
+      : member.waOptOut
+        ? 'Pelanggan memilih tidak menerima WA'
+        : null;
+
+  function onSendSelected() {
+    if (selectedList.length === 0) {
+      toast.warning('Belum ada unit yang ditandai. Centang dulu unit AC yang mau dikirimi pengingat.');
+      return;
+    }
+    // Yang dicentang sama persis dengan semua unit jatuh tempo: tidak ada yang perlu dipilih, langsung kirim.
+    const sameAsDue = dueIds.length === selectedList.length && dueIds.every((id) => selectedIds.has(id));
+    if (sameAsDue) sendMany.mutate(selectedList);
+    else setChoosing(true);
   }
 
   // Kembali ke daftar dengan pencarian/filter/halaman yang tadi dipakai (tersimpan di URL daftar).
@@ -164,11 +223,25 @@ export function MemberScheduleClient({ memberId }: { memberId: string }) {
           onToggle={toggleUnit}
           onToggleAll={toggleAll}
           createJobHref={`/service-orders/intake?memberId=${memberId}&unitIds=${selectedList.join(',')}`}
+          onSendSelected={onSendSelected}
+          sendBlocked={sendBlocked}
+          sendPending={sendMany.isPending}
         />
       )}
 
       {editing && <AturDialog key={editing.id} item={editing} onClose={() => setEditing(null)} />}
       {sending && <KirimDialog key={sending.id} item={sending} onClose={() => setSending(null)} />}
+      {choosing && member && (
+        <KirimBanyakDialog
+          memberName={member.name}
+          phone={member.phone}
+          checked={checkedItems}
+          due={dueItems}
+          pending={sendMany.isPending}
+          onClose={() => setChoosing(false)}
+          onSend={(ids) => sendMany.mutate(ids)}
+        />
+      )}
     </div>
   );
 }
@@ -185,6 +258,9 @@ export function UnitScheduleTable({
   onToggle,
   onToggleAll,
   createJobHref,
+  onSendSelected,
+  sendBlocked,
+  sendPending,
 }: {
   items: ScheduleItem[];
   onEdit: (u: ScheduleItem) => void;
@@ -193,6 +269,10 @@ export function UnitScheduleTable({
   onToggle: (id: string, on: boolean) => void;
   onToggleAll: (on: boolean) => void;
   createJobHref: string;
+  onSendSelected: () => void;
+  /** Alasan WA tidak bisa dikirim ke pelanggan ini (tanpa HP / opt-out); null = boleh. */
+  sendBlocked: string | null;
+  sendPending: boolean;
 }) {
   const selectable = items.filter((u) => !u.adaJobBerjalan);
   const selectedCount = selectable.filter((u) => selectedIds.has(u.id)).length;
@@ -204,15 +284,26 @@ export function UnitScheduleTable({
         title="Set AC milik pelanggan"
         count={items.length}
         actions={
-          selectedCount > 0 ? (
-            <Button asChild size="sm">
-              <Link href={createJobHref}>Buat Job Servis ({selectedCount} unit)</Link>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!!sendBlocked || sendPending}
+              title={sendBlocked ?? 'Kirim pengingat WhatsApp untuk unit AC yang dicentang'}
+              onClick={onSendSelected}
+            >
+              {sendPending ? 'Mengirim...' : selectedCount > 0 ? `Kirim Pengingat (${selectedCount} unit)` : 'Kirim Pengingat'}
             </Button>
-          ) : (
-            <Button size="sm" disabled title="Centang minimal satu unit AC">
-              Buat Job Servis
-            </Button>
-          )
+            {selectedCount > 0 ? (
+              <Button asChild size="sm">
+                <Link href={createJobHref}>Buat Job Servis ({selectedCount} unit)</Link>
+              </Button>
+            ) : (
+              <Button size="sm" disabled title="Centang minimal satu unit AC">
+                Buat Job Servis
+              </Button>
+            )}
+          </div>
         }
       />
       <CardContent className="p-0">
@@ -373,6 +464,113 @@ function AturDialog({ item, onClose }: { item: ScheduleItem; onClose: () => void
           </Button>
           <Button disabled={nothingChanged || !!err || save.isPending} onClick={() => save.mutate()}>
             {save.isPending ? 'Menyimpan...' : 'Simpan'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+type SendManyResult = {
+  phone: string;
+  messages: { kind: string; dueDate: string; unitIds: string[]; status: string; error: string | null }[];
+  skipped: { unitId: string; label: string }[];
+};
+
+// Jumlah pesan WA yang dihasilkan: unit dengan jenis (h3 = jadwal depan, h7 = terlewat) dan tanggal jatuh tempo sama
+// digabung jadi satu pesan, sama dengan aturan backend.
+function countMessages(units: ScheduleItem[]): number {
+  const today = wibDateKey(new Date());
+  const keys = new Set<string>();
+  for (const u of units) {
+    if (!u.nextServiceDate) continue;
+    const due = wibDateKey(u.nextServiceDate);
+    keys.add(`${due < today ? 'h7' : 'h3'}:${due}`);
+  }
+  return keys.size;
+}
+
+function KirimBanyakDialog({
+  memberName,
+  phone,
+  checked,
+  due,
+  pending,
+  onClose,
+  onSend,
+}: {
+  memberName: string;
+  phone: string | null;
+  checked: ScheduleItem[];
+  due: ScheduleItem[];
+  pending: boolean;
+  onClose: () => void;
+  onSend: (unitIds: string[]) => void;
+}) {
+  const [mode, setMode] = React.useState<'checked' | 'due'>('checked');
+  const chosen = mode === 'checked' ? checked : due;
+  const messages = countMessages(chosen);
+  const options = [
+    {
+      value: 'checked' as const,
+      title: `Unit yang dicentang (${checked.length} unit)`,
+      hint: 'Hanya unit AC yang kamu tandai di tabel.',
+      disabled: checked.length === 0,
+    },
+    {
+      value: 'due' as const,
+      title: `Semua unit yang jatuh tempo (${due.length} unit)`,
+      hint: 'Semua AC pelanggan ini yang jadwal servisnya sudah dekat (3 hari lagi) atau terlewat.',
+      disabled: due.length === 0,
+    },
+  ];
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && !pending && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Kirim pengingat ke {memberName}</DialogTitle>
+          <DialogDescription>
+            Pengingat servis dikirim lewat WhatsApp ke {phone ?? 'pelanggan'}, di luar jadwal otomatis. Pilih unit
+            yang mau dikirimi.
+          </DialogDescription>
+        </DialogHeader>
+        <fieldset className="grid gap-2">
+          <legend className="sr-only">Unit yang dikirimi pengingat</legend>
+          {options.map((o) => (
+            <label
+              key={o.value}
+              className={cn(
+                'flex cursor-pointer items-start gap-3 rounded-md border p-3 text-sm',
+                mode === o.value && 'border-primary bg-primary/5',
+                o.disabled && 'cursor-not-allowed opacity-50',
+              )}
+            >
+              <input
+                type="radio"
+                name="kirim-pengingat-mode"
+                value={o.value}
+                checked={mode === o.value}
+                disabled={o.disabled}
+                onChange={() => setMode(o.value)}
+                className="mt-0.5 size-4 accent-primary"
+              />
+              <span>
+                <span className="block font-medium">{o.title}</span>
+                <span className="block text-muted-foreground">{o.hint}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        <p className="text-sm text-muted-foreground" role="status">
+          Dikirim sebagai {messages} pesan WA. Unit yang pengingatnya baru dikirim (kurang dari 24 jam) dilewati.
+        </p>
+        <DialogFooter>
+          <Button variant="outline" disabled={pending} onClick={onClose}>
+            Batal
+          </Button>
+          <Button disabled={pending || chosen.length === 0} onClick={() => onSend(chosen.map((u) => u.id))}>
+            {pending ? 'Mengirim...' : 'Kirim sekarang'}
           </Button>
         </DialogFooter>
       </DialogContent>
