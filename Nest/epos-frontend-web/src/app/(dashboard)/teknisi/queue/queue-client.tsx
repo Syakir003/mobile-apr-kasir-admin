@@ -628,15 +628,6 @@ export function TeknisiQueueClient({ role }: { role: Role }) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {!isTeknisi && selecting && (
-            <span className={tooMany ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}>
-              {selectedRows.length === 0
-                ? 'Centang job yang akan dicetak.'
-                : tooMany
-                  ? `${selectedUnitIds.length} unit - maksimal ${MAX_PRINT_UNITS} label sekali cetak.`
-                  : `${selectedRows.length} job dipilih - ${selectedUnitIds.length} unit`}
-            </span>
-          )}
-          {!isTeknisi && selecting && (
             <Button variant="ghost" onClick={stopSelecting}>
               Batal
             </Button>
@@ -706,16 +697,6 @@ export function TeknisiQueueClient({ role }: { role: Role }) {
                     );
                   })}
                 </div>
-              )}
-              {!isTeknisi && selecting && printable.length > 0 && (
-                <label className="flex cursor-pointer items-center gap-2 text-sm">
-                  <Checkbox
-                    checked={allPicked}
-                    onCheckedChange={() => setPicked(allPicked ? new Set() : new Set(printable.map((r) => r.key)))}
-                    aria-label="Pilih semua job"
-                  />
-                  Pilih semua
-                </label>
               )}
             </div>
             <div className="relative w-full lg:w-96">
@@ -857,6 +838,31 @@ export function TeknisiQueueClient({ role }: { role: Role }) {
             </div>
           )}
         </div>
+
+        {/* Mode Cetak QR: kotak "Pilih semua" + ringkasan pilihan ada di strip sendiri tepat di atas baris job, sejajar
+            dengan kotak centang tiap baris (px-5 sama dengan baris). Muncul menggeser daftar ke bawah, tanpa
+            mengubah tinggi header, tab, atau kolom cari. */}
+        {!isTeknisi && selecting && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b bg-muted/40 px-5 py-2.5">
+            {printable.length > 0 && (
+              <label className="flex cursor-pointer items-center gap-3 text-sm font-medium">
+                <Checkbox
+                  checked={allPicked}
+                  onCheckedChange={() => setPicked(allPicked ? new Set() : new Set(printable.map((r) => r.key)))}
+                  aria-label="Pilih semua job"
+                />
+                Pilih semua
+              </label>
+            )}
+            <span role="status" className={tooMany ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}>
+              {selectedRows.length === 0
+                ? 'Centang job yang akan dicetak.'
+                : tooMany
+                  ? `${selectedUnitIds.length} unit - maksimal ${MAX_PRINT_UNITS} label sekali cetak.`
+                  : `${selectedRows.length} job dipilih - ${selectedUnitIds.length} unit`}
+            </span>
+          </div>
+        )}
 
         {jobsQuery.isLoading && <LoadingBlock label="Memuat job" className="px-5 py-6" />}
         {jobsQuery.isError && (
