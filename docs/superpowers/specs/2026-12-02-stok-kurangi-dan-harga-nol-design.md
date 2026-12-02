@@ -19,7 +19,8 @@ mengunci pengisian harga. Temuan di kode saat itu:
 
 ## 3. Yang dibangun
 
-- **Opname** (`stock/opname/opname-tab.tsx`, hanya `SparepartOpname`, backend tidak berubah): pilihan "Sisa fisik" (lama)
+- **Opname** (`stock/opname/opname-tab.tsx`, hanya `SparepartOpname`, backend tidak berubah; untuk sparepart per gulungan/tabung
+  "Kurangi sebanyak" kemudian diganti "Hapus tabung", lihat bagian 7): pilihan "Sisa fisik" (lama)
   atau "Kurangi sebanyak"; sisa baru dihitung dan ditampilkan sebelum simpan; tombol "Habiskan semua"; validasi masukan
   (tidak minus, maksimal 2 desimal, di mode kurangi lebih dari 0 dan tidak melebihi stok sistem). Yang dikirim ke server tetap
   `physicalQty`, jadi tercatat sebagai pergerakan "Opname" (dan admin menerima notifikasi "Hasil Opname Stok" bila yang
@@ -55,3 +56,38 @@ harga utuh 0 = kosong, isi per tabung tetap wajib lebih dari 0) dan seluruh suit
 (database sementara): 37 butir lulus: opname kurangi dan habiskan (stok tabung, total stok sparepart, pergerakan -3, tabung
 0 hilang dari daftar), validasi masukan, cara lama tetap jalan, sparepart biasa, form tanpa harga/modal (modal kosong tersimpan
 NULL, modal 0 tersimpan 0), dan aktivasi barang gudang lewat layar maupun API.
+
+## 7. Hapus per tabung menggantikan "Kurangi sebanyak" untuk gulungan (keputusan Dennis, 2026-12-02)
+
+**Latar.** Di layar Opname, sparepart per tabung (mis. freon dengan belasan tabung "Masuk 02 Des 2026, 1 kg") tetap harus
+memilih satu tabung, mengetik kg, lalu menyimpan, berulang untuk tiap tabung. Yang diinginkan: menyingkirkan tabung apa
+adanya, tanpa peduli sisa kg-nya.
+
+**Keputusan.** Untuk sparepart per gulungan/tabung (`batchTracked`), mode "Kurangi sebanyak" dibuang dan diganti mode
+**"Hapus tabung"**: kotak centang di tiap baris, boleh lebih dari satu, satu tombol "Hapus N tabung". "Sisa fisik" tetap
+ada (koreksi sisa kg satu tabung) dan tetap menjadi pilihan awal. Sparepart biasa (per pcs) tidak berubah: "Sisa fisik" dan
+"Kurangi sebanyak" (termasuk "Habiskan semua").
+
+**Yang dibangun (hanya web, backend tidak berubah).**
+- `stock/opname/opname-hapus-wadah.tsx` (baru): daftar tabung dengan kotak centang (baris utuh bisa diklik, tinggi minimal
+  44 px), tombol "Pilih semua (N)" / "Lepas semua", ringkasan "N tabung dipilih, total X kg. Stok ... jadi Y kg (sekarang Z)",
+  catatan opsional, tombol merah "Hapus N tabung" (nonaktif berlabel "Centang tabung dulu" saat belum ada yang dipilih), dan
+  dialog konfirmasi (`ConfirmDialog`) yang mengulang ringkasan.
+- Yang dikirim: SATU `POST /stock/opname` berisi satu item per tabung dengan `physicalQty: 0`. Server memprosesnya dalam satu
+  transaksi, jadi atomik (id tabung palsu di tengah permintaan membuat semuanya ditolak, diuji). Tiap tabung tercatat sebagai
+  pergerakan "Opname" minus dan satu audit `stock.opname`; admin menerima "Hasil Opname Stok" bila yang mengisi gudang.
+- `opname-tab.tsx`: pilihan cara mengisi pindah ke atas kartu dan menyesuaikan jenis barang (gulungan: Sisa fisik / Hapus
+  {wadah}; biasa: Sisa fisik / Kurangi sebanyak); berganti barang selalu kembali ke "Sisa fisik". Sebutan wadah memakai
+  `packUnit` dari master sparepart (tabung, roll, dus); bila kosong jatuh ke "gulungan".
+
+**Batasan.**
+- Tidak ada tombol batalkan. Tabung bersisa 0 hilang dari semua daftar (daftar wadah hanya menampilkan sisa lebih dari 0)
+  dan barisnya tetap di database; mengembalikan stok = catat sebagai barang masuk lagi. Dialog konfirmasi menyebut ini.
+- Angka yang dikeluarkan dihitung server dari sisa saat disimpan; toast memakai angka server, bisa beda dari layar bila ada
+  penjualan sesaat sebelumnya.
+- Daftar tabung tidak dibatasi tinggi: untuk puluhan tabung, tombol hapus ada di bawah daftar ("Pilih semua" ada di atas).
+
+**Pengujian.** Browser nyata (database sementara, 47 butir lulus): pilihan cara per jenis barang, centang lewat klik baris dan
+tombol Spasi, pilih/lepas semua, ringkasan, Batal tidak mengubah apa pun, simpan (database, total stok, 3 pergerakan, 3 audit
+berisi catatan, toast), atomik di server, cara lama tetap jalan, ganti barang menyetel ulang mode, sebutan wadah roll,
+hapus semua sampai habis, dan tampilan HP 390 px (baris 44 px, tanpa gulir mendatar). `tsc`, lint, dan `npm run build` bersih.

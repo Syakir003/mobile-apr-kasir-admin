@@ -21,6 +21,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { LoadingBlock } from '@/components/query-state';
 import { ProductOpname } from './product-opname';
+import { OpnameHapusWadah, type SparepartBatch } from './opname-hapus-wadah';
 
 interface Sparepart {
   id: string;
@@ -36,14 +37,8 @@ interface Sparepart {
   trackingMode?: string | null;
   sellPricePack?: string | null;
   pendingPrice?: boolean;
-}
-
-// Satu gulungan/batch sparepart yang dilacak per gulungan (pipa, kabel).
-interface SparepartBatch {
-  id: string;
-  supplierName: string | null;
-  stock: string;
-  createdAt: string;
+  // Sebutan wadah di master sparepart (tabung, roll, dus), dipakai di tombol "Hapus ...".
+  packUnit?: string | null;
 }
 
 interface OpnameResult {
@@ -72,7 +67,9 @@ const opnameSchema = z.object({
 });
 type OpnameValues = z.infer<typeof opnameSchema>;
 const emptyValues: OpnameValues = { amount: '', note: '' };
-type OpnameMode = 'fisik' | 'kurangi';
+// 'hapus' hanya untuk sparepart per gulungan/tabung (centang beberapa, lihat opname-hapus-wadah.tsx); 'kurangi' hanya
+// untuk sparepart biasa. Keduanya menjalankan opname di server.
+type OpnameMode = 'fisik' | 'kurangi' | 'hapus';
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Pesan galat untuk angka yang diketik, atau null bila boleh (atau belum diisi). */
@@ -145,10 +142,28 @@ function SparepartOpname() {
     amount === null || inputError ? null : mode === 'fisik' ? amount : round2(systemQty - amount);
   const delta = physical === null ? null : round2(physical - systemQty);
   const unitName = selected?.unit ?? '';
+  const wadah = selected?.packUnit?.trim() || 'gulungan';
+  const modeOptions: readonly (readonly [OpnameMode, string])[] = needsBatch
+    ? [
+        ['fisik', 'Sisa fisik'],
+        ['hapus', `Hapus ${wadah}`],
+      ]
+    : [
+        ['fisik', 'Sisa fisik'],
+        ['kurangi', 'Kurangi sebanyak'],
+      ];
+  const heading = mode === 'hapus' ? `Hapus ${wadah}` : mode === 'kurangi' ? 'Kurangi stok' : 'Hitung fisik';
+  const hint =
+    mode === 'hapus'
+      ? `Centang ${wadah} yang mau dikeluarkan dari stok, boleh lebih dari satu. Berapa pun sisanya, ikut dihapus.`
+      : mode === 'kurangi'
+        ? 'Isi berapa yang dikurangi. Sisa barunya dihitung otomatis.'
+        : 'Isi jumlah yang kamu hitung di rak. Selisihnya dihitung otomatis.';
 
   function pick(s: Sparepart) {
     setSelectedId(s.id);
     setBatchId(null);
+    setMode('fisik');
     form.reset(emptyValues);
   }
 
@@ -229,16 +244,10 @@ function SparepartOpname() {
       <Card panel>
         <CardHeader>
           <CardTitle className="text-base">
-            {mode === 'kurangi' ? '2. Kurangi stok' : '2. Hitung fisik'}
+            2. {heading}
             {selected ? `: ${selected.name}` : ''}
           </CardTitle>
-          {selected && (
-            <CardDescription>
-              {mode === 'kurangi'
-                ? 'Isi berapa yang dikurangi. Sisa barunya dihitung otomatis.'
-                : 'Isi jumlah yang kamu hitung di rak. Selisihnya dihitung otomatis.'}
-            </CardDescription>
-          )}
+          {selected && <CardDescription>{hint}</CardDescription>}
         </CardHeader>
         <CardContent>
           {!selected ? (
@@ -248,11 +257,28 @@ function SparepartOpname() {
             </div>
           ) : (
             <div className="grid gap-4">
-              {needsBatch && (
+              <div role="group" aria-label="Cara mengisi" className="flex flex-wrap gap-2">
+                {modeOptions.map(([value, label]) => (
+                  <Button
+                    key={value}
+                    type="button"
+                    size="sm"
+                    variant={mode === value ? 'default' : 'outline'}
+                    aria-pressed={mode === value}
+                    className="cursor-pointer"
+                    onClick={() => {
+                      setMode(value);
+                      form.setValue('amount', '');
+                    }}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+
+              {needsBatch && mode === 'fisik' && (
                 <div className="grid gap-2">
-                  <p className="text-sm font-medium">
-                    {mode === 'kurangi' ? 'Pilih gulungan yang dikurangi' : 'Pilih gulungan yang dihitung'}
-                  </p>
+                  <p className="text-sm font-medium">Pilih gulungan yang dihitung</p>
                   {batchesQuery.isLoading ? (
                     <LoadingBlock label="Memuat gulungan" />
                   ) : (batchesQuery.data ?? []).length === 0 ? (
@@ -283,7 +309,17 @@ function SparepartOpname() {
                 </div>
               )}
 
-              {(!needsBatch || batch) && (
+              {needsBatch && mode === 'hapus' && (
+                <OpnameHapusWadah
+                  key={selected.id}
+                  sparepart={selected}
+                  wadah={wadah}
+                  batches={batchesQuery.data}
+                  loading={batchesQuery.isLoading}
+                />
+              )}
+
+              {mode !== 'hapus' && (!needsBatch || batch) && (
                 <Form {...form}>
                   <form
                     onSubmit={form.handleSubmit((v) => {
@@ -292,29 +328,6 @@ function SparepartOpname() {
                     })}
                     className="grid gap-4"
                   >
-                    <div role="group" aria-label="Cara mengisi" className="flex gap-2">
-                      {(
-                        [
-                          ['fisik', 'Sisa fisik'],
-                          ['kurangi', 'Kurangi sebanyak'],
-                        ] as const
-                      ).map(([value, label]) => (
-                        <Button
-                          key={value}
-                          type="button"
-                          size="sm"
-                          variant={mode === value ? 'default' : 'outline'}
-                          aria-pressed={mode === value}
-                          className="cursor-pointer"
-                          onClick={() => {
-                            setMode(value);
-                            form.setValue('amount', '');
-                          }}
-                        >
-                          {label}
-                        </Button>
-                      ))}
-                    </div>
                     <div className="flex items-center justify-between rounded-md border p-3">
                       <span className="text-sm text-muted-foreground">{needsBatch ? 'Stok sistem (gulungan ini)' : 'Stok sistem'}</span>
                       <span className="text-lg font-semibold">
@@ -368,9 +381,7 @@ function SparepartOpname() {
                         }`}
                       >
                         {mode === 'kurangi'
-                          ? `Dikurangi ${amount} ${unitName}: sisa ${physical} ${unitName}.${
-                              physical === 0 && needsBatch ? ' Gulungan ini hilang dari daftar karena sisanya 0.' : ''
-                            }`
+                          ? `Dikurangi ${amount} ${unitName}: sisa ${physical} ${unitName}.`
                           : delta === 0
                             ? 'Sesuai dengan stok sistem.'
                             : `Selisih ${delta > 0 ? '+' : ''}${delta} ${unitName}: stok sistem akan disetel ke ${physical}.`}
