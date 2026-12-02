@@ -81,6 +81,53 @@ describe('Pengingat servis mengikuti waktu teknisi mengajukan selesai', () => {
   });
 });
 
+describe('Tanggal pasang job pemasangan ikut waktu teknisi mengajukan selesai', () => {
+  it('pemasangan disetujui terlambat: tanggal pasang, servis terakhir, dan jadwal berikutnya satu acuan', async () => {
+    const submittedAt = new Date('2026-11-23T03:00:00.000Z');
+    const { svc, tx } = approveHarness({ type: 'pemasangan', submittedAt });
+
+    await svc.approveComplete('j1', 'admin', { reminderEnabled: true, serviceIntervalDays: 90 });
+
+    const data = tx.memberAcUnit.update.mock.calls[0][0].data;
+    expect(data.status).toBe('aktif');
+    expect(data.installationDate).toEqual(submittedAt);
+    expect(data.lastServiceDate).toEqual(submittedAt);
+    expect(data.nextServiceDate).toEqual(new Date(submittedAt.getTime() + 90 * DAY));
+  });
+
+  it('pemasangan tanpa catatan waktu pengajuan (job lama): tanggal pasang memakai waktu persetujuan', async () => {
+    const { svc, tx } = approveHarness({ type: 'pemasangan', submittedAt: null });
+    const before = Date.now();
+
+    await svc.approveComplete('j1', 'admin', { reminderEnabled: true, serviceIntervalDays: 90 });
+
+    const data = tx.memberAcUnit.update.mock.calls[0][0].data;
+    expect((data.installationDate as Date).getTime()).toBeGreaterThanOrEqual(before);
+    expect(data.installationDate).toEqual(data.lastServiceDate);
+  });
+
+  it('pemasangan dengan pengingat dimatikan: tanggal pasang tetap ikut waktu pengajuan', async () => {
+    const submittedAt = new Date('2026-10-10T02:00:00.000Z');
+    const { svc, tx } = approveHarness({ type: 'pemasangan', submittedAt });
+
+    await svc.approveComplete('j1', 'admin', { reminderEnabled: false });
+
+    const data = tx.memberAcUnit.update.mock.calls[0][0].data;
+    expect(data.installationDate).toEqual(submittedAt);
+    expect(data.nextServiceDate).toBeNull();
+  });
+
+  it('jenis job selain pemasangan tidak menyentuh tanggal pasang', async () => {
+    const { svc, tx } = approveHarness({ type: 'cuci', submittedAt: new Date('2026-11-23T03:00:00.000Z') });
+
+    await svc.approveComplete('j1', 'admin', { reminderEnabled: true, serviceIntervalDays: 90 });
+
+    const data = tx.memberAcUnit.update.mock.calls[0][0].data;
+    expect(data.installationDate).toBeUndefined();
+    expect(data.status).toBeUndefined();
+  });
+});
+
 describe('submittedAt dicatat saat pengajuan dan dikosongkan saat dikembalikan', () => {
   it('Ajukan Selesai mengisi submittedAt', async () => {
     const tx: any = {

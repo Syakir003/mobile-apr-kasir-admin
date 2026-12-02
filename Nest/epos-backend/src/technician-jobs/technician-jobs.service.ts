@@ -1832,15 +1832,16 @@ export class TechnicianJobsService {
         // (indoor+outdoor). Hanya cuci/maintenance/pemasangan yang mengatur
         // ulang jadwal; jenis job lain (perbaikan dst) TIDAK menyentuh
         // nextServiceDate/siklus/saklar (dulu malah mengosongkannya).
+        // Pekerjaan selesai saat teknisi mengajukan, bukan saat admin menyetujui (admin bisa terlambat berhari-hari).
+        // Tanggal pasang, servis terakhir, dan jadwal berikutnya satu acuan supaya tidak saling bertentangan.
+        // Job lama tanpa catatan waktu pengajuan memakai waktu persetujuan seperti sebelumnya.
+        const doneAt = job.submittedAt ?? now;
         const unitData: Prisma.MemberAcUnitUpdateInput = {
           status: job.type === 'pemasangan' ? 'aktif' : undefined,
-          installationDate: job.type === 'pemasangan' ? now : undefined,
+          installationDate: job.type === 'pemasangan' ? doneAt : undefined,
         };
         let nextService: Date | null = null;
         if (schedule.touch) {
-          // Pekerjaan selesai saat teknisi mengajukan, bukan saat admin menyetujui (admin bisa terlambat berhari-hari).
-          // Job lama tanpa catatan waktu pengajuan memakai waktu persetujuan seperti sebelumnya.
-          const doneAt = job.submittedAt ?? now;
           unitData.lastServiceDate = doneAt;
           if (schedule.enabled) {
             nextService = addDays(doneAt, schedule.intervalDays);
