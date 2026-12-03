@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
 import { ScanUnitDto } from './dto/scan-unit.dto';
 import { ManualFulfillDto } from './dto/manual-fulfill.dto';
@@ -271,8 +272,18 @@ export class KasirScanService {
 
   /** Fallback manual — gak butuh tau unit spesifik, sistem ambil 1 unit
    * 'reserved' TERTUA buat (invoice, refId) itu (FIFO, sama prinsip kayak
-   * StockLockingService). */
+   * StockLockingService). Sejak 2026-12 wajib password akun yang login
+   * sebagai pengganti bukti scan (toko belum memakai barcode). */
   async manualFulfill(dto: ManualFulfillDto, actorId: string) {
+    // Dicek di luar transaksi: bcrypt lambat, jangan menahan row lock.
+    const actor = await this.prisma.user.findUnique({
+      where: { id: actorId },
+      select: { password: true, active: true },
+    });
+    // 400, bukan 401: web & HP menganggap 401 sebagai sesi habis lalu logout.
+    if (!actor || !actor.active || !(await bcrypt.compare(dto.password, actor.password))) {
+      throw new BadRequestException('Password salah');
+    }
     return this.prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRawUnsafe<{ id: string }[]>(
         `SELECT id FROM stock_units

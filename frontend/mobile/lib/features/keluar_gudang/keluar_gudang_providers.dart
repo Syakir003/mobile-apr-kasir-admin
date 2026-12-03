@@ -146,9 +146,12 @@ class KeluarGudangApi {
     return FulfillResult.fromMap(Map<String, dynamic>.from(json as Map));
   }
 
-  Future<FulfillResult> manual(String invoiceId, String refId) async {
+  /// Tandai keluar tanpa scan; [password] = password akun yang sedang login
+  /// (pengganti bukti scan, wajib sejak 2026-12).
+  Future<FulfillResult> manual(
+      String invoiceId, String refId, String password) async {
     final json = await const ApiClient().post('/kasir-scan/manual-fulfill',
-        body: {'invoiceId': invoiceId, 'refId': refId});
+        body: {'invoiceId': invoiceId, 'refId': refId, 'password': password});
     return FulfillResult.fromMap(Map<String, dynamic>.from(json as Map));
   }
 }

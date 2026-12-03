@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import * as bcrypt from 'bcrypt';
 import { KasirScanService } from './kasir-scan.service';
 
 type U = { id: string; ref_id: string; item_cost_id: string; unit_code: string; status: string; reserved_for_invoice_id: string | null };
@@ -30,7 +31,10 @@ function setup(opts: { scanned: U; reserved?: U[]; movements?: any[]; otherInvoi
       return [];
     }),
   };
-  const prisma: any = { $transaction: jest.fn(async (fn: any) => fn(tx)) };
+  const prisma: any = {
+    $transaction: jest.fn(async (fn: any) => fn(tx)),
+    user: { findUnique: jest.fn(async () => ({ password: bcrypt.hashSync('rahasia', 4), active: true })) },
+  };
   return { svc: new KasirScanService(prisma), tx, calls };
 }
 
@@ -86,5 +90,27 @@ describe('KasirScanService.scanUnit — tukar reservasi', () => {
   it('tolak produk yang tidak ada di invoice', async () => {
     const { svc } = setup({ scanned: unit({}), reserved: [] });
     await expect(svc.scanUnit({ invoiceId: 'inv1', qrToken: 't' }, 'k')).rejects.toBeInstanceOf(BadRequestException);
+  });
+});
+
+describe('KasirScanService.manualFulfill — wajib password', () => {
+  const reservedUnit = () => unit({ id: 'r1', status: 'reserved', reserved_for_invoice_id: 'inv1' });
+
+  it('password benar: unit reserved tertua jadi keluar, audit method manual', async () => {
+    const r = reservedUnit();
+    const { svc, tx, calls } = setup({ scanned: r, reserved: [r] });
+    const res: any = await svc.manualFulfill({ invoiceId: 'inv1', refId: 'p1', password: 'rahasia' }, 'gudang');
+    expect(res.status).toBe('ok');
+    expect(calls.stockUnitUpdate[0].data.status).toBe('keluar');
+    expect(tx.auditLog.create.mock.calls[0][0].data.detail.method).toBe('manual');
+  });
+
+  it('password salah: ditolak 400 dan tidak ada unit yang keluar', async () => {
+    const r = reservedUnit();
+    const { svc, calls } = setup({ scanned: r, reserved: [r] });
+    await expect(
+      svc.manualFulfill({ invoiceId: 'inv1', refId: 'p1', password: 'salah' }, 'gudang'),
+    ).rejects.toThrow(new BadRequestException('Password salah'));
+    expect(calls.stockUnitUpdate).toHaveLength(0);
   });
 });
