@@ -10,7 +10,6 @@ import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/notice_panel.dart';
 import '../../../data/models/app_user.dart';
 import '../../../data/models/product.dart';
-import '../../stock/stock_providers.dart' show StockRow;
 import '../master_providers.dart';
 import 'product_card.dart';
 import 'product_filters.dart';
@@ -56,7 +55,7 @@ class _ProductListScreenState extends ConsumerState<ProductListScreen> {
   }
 
   void _openDetail(Product p) {
-    context.push('/stok/detail', extra: StockRow(id: p.id, kind: 'product', name: p.name, stock: p.stock));
+    context.push('/products/${p.id}');
   }
 
   void _openEdit(Product p) => context.push('/products/${p.id}/edit', extra: p);

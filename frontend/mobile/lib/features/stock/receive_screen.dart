@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/error_message.dart';
@@ -66,7 +67,14 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
           items: [
             for (final i in items) DropdownMenuItem(value: i.id, child: Text(i.name, overflow: TextOverflow.ellipsis)),
           ],
-          onChanged: (v) => setState(() => _itemId = v),
+          // Produk AC dicatat di halaman detailnya (modal, paket, label sama dengan web); di sini sparepart saja.
+          onChanged: (v) {
+            if (items.any((i) => i.id == v && i.kind == 'product')) {
+              context.push('/products/$v');
+              return;
+            }
+            setState(() => _itemId = v);
+          },
         ),
         const SizedBox(height: kFieldGap),
         if (item != null)

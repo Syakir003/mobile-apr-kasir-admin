@@ -4,7 +4,6 @@ import 'package:epos_ac/data/models/product.dart';
 import 'package:epos_ac/data/repositories/crud_repository.dart';
 import 'package:epos_ac/features/master/master_providers.dart';
 import 'package:epos_ac/features/master/product/product_list_screen.dart';
-import 'package:epos_ac/features/stock/stock_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -70,7 +69,7 @@ class _Harness {
   final List<_Patch> patches;
 }
 
-/// Layar dibangun di dalam router supaya tujuan navigasi (detail stok, form) bisa diperiksa.
+/// Layar dibangun di dalam router supaya tujuan navigasi (detail produk, form) bisa diperiksa.
 Future<_Harness> _pump(
   WidgetTester tester,
   List<Product> products, {
@@ -93,13 +92,7 @@ Future<_Harness> _pump(
       GoRoute(path: '/products', builder: (_, __) => const ProductListScreen()),
       GoRoute(path: '/products/new', builder: (_, __) => const Scaffold(body: Text('halaman tambah'))),
       GoRoute(path: '/products/:id/edit', builder: (_, s) => Scaffold(body: Text('halaman edit ${s.pathParameters['id']}'))),
-      GoRoute(
-        path: '/stok/detail',
-        builder: (_, s) {
-          final row = s.extra as StockRow;
-          return Scaffold(body: Text('detail stok ${row.kind} ${row.id} ${row.name}'));
-        },
-      ),
+      GoRoute(path: '/products/:id', builder: (_, s) => Scaffold(body: Text('detail produk ${s.pathParameters['id']}'))),
     ],
   );
   await tester.pumpWidget(ProviderScope(
@@ -218,11 +211,11 @@ void main() {
       expect(find.text('Lihat batch'), findsNothing);
     });
 
-    testWidgets('Lihat batch Outdoor membuka detail stok produk Outdoor', (tester) async {
+    testWidgets('Lihat batch Outdoor membuka detail produk Outdoor', (tester) async {
       await _pump(tester, [outdoor, indoor]);
       await _tap(tester, find.byKey(const Key('produk-outdoor-toggle-i')));
       await _tap(tester, find.text('Lihat batch'));
-      expect(find.text('detail stok product o Daikin RKQ25 Outdoor'), findsOneWidget);
+      expect(find.text('detail produk o'), findsOneWidget);
     });
   });
 
@@ -344,16 +337,16 @@ void main() {
         expect(find.byTooltip('Koreksi stok'), findsNothing);
       });
 
-      testWidgets('$who: menu Lihat batch membuka detail stok produk itu', (tester) async {
+      testWidgets('$who: menu Lihat batch membuka detail produk itu', (tester) async {
         await _pump(tester, [_p('a', 'AC Sharp')], user: user);
         await _menu(tester, 'a', 'produk-lihat-a');
-        expect(find.text('detail stok product a AC Sharp'), findsOneWidget);
+        expect(find.text('detail produk a'), findsOneWidget);
       });
 
-      testWidgets('$who: ketuk kartu membuka detail stok produk itu', (tester) async {
+      testWidgets('$who: ketuk kartu membuka detail produk itu', (tester) async {
         await _pump(tester, [_p('a', 'AC Sharp')], user: user);
         await _tap(tester, find.byKey(const Key('produk-card-a')));
-        expect(find.text('detail stok product a AC Sharp'), findsOneWidget);
+        expect(find.text('detail produk a'), findsOneWidget);
       });
 
       testWidgets('$who: Edit membuka form edit', (tester) async {

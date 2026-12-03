@@ -4,10 +4,12 @@ import 'package:epos_ac/features/stock/stock_label_pdf.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 const _paket = ReceiveItem(id: 'in', kind: 'product', name: 'AC Sharp Indoor', unit: 'unit', outdoorId: 'out');
 const _tunggal = ReceiveItem(id: 'p2', kind: 'product', name: 'AC Window', unit: 'unit');
 const _pipa = ReceiveItem(id: 's1', kind: 'sparepart', name: 'Pipa', unit: 'm', batchTracked: true);
+const _kapasitor = ReceiveItem(id: 's2', kind: 'sparepart', name: 'Kapasitor', unit: 'pcs');
 
 Future<void> _pump(WidgetTester tester, List<Map<String, dynamic>> sent,
     {Map<String, dynamic> response = const {'status': 'ok', 'batchId': 'b1', 'name': 'AC Sharp Indoor'}}) async {
@@ -16,13 +18,21 @@ Future<void> _pump(WidgetTester tester, List<Map<String, dynamic>> sent,
   addTearDown(tester.view.reset);
   await tester.pumpWidget(ProviderScope(
     overrides: [
-      receiveItemsProvider.overrideWith((ref) async => const [_paket, _tunggal, _pipa]),
+      receiveItemsProvider.overrideWith((ref) async => const [_paket, _tunggal, _pipa, _kapasitor]),
       receiveCallerProvider.overrideWithValue((payload) async {
         sent.add(payload);
         return response;
       }),
     ],
-    child: const MaterialApp(home: ReceiveScreen()),
+    // Produk AC berpindah ke halaman detail produknya, jadi layar dibangun di dalam router.
+    child: MaterialApp.router(
+      routerConfig: GoRouter(routes: [
+        GoRoute(path: '/', builder: (_, __) => const ReceiveScreen()),
+        GoRoute(
+            path: '/products/:id',
+            builder: (_, s) => Scaffold(body: Text('detail produk ${s.pathParameters['id']}'))),
+      ]),
+    ),
   ));
   await tester.pumpAndSettle();
 }
@@ -99,29 +109,21 @@ void main() {
     expect(items.map((i) => i.id), ['baru']);
   });
 
-  testWidgets('paket: isi Indoor & Outdoor, tidak ada kolom harga, lalu bisa cetak label', (tester) async {
-    final sent = <Map<String, dynamic>>[];
-    await _pump(tester, sent, response: {
-      'status': 'ok', 'batchId': 'b1', 'outdoorBatchId': 'b2',
-      'name': 'AC Sharp Indoor', 'outdoorName': 'AC Sharp Outdoor',
+  // Produk AC dicatat di halaman detail produknya (modal, paket, label sama dengan web; spec §9.6).
+  for (final (name, id) in [('AC Sharp Indoor', 'in'), ('AC Window', 'p2')]) {
+    testWidgets('memilih Produk AC ($name) membuka halaman detail produknya', (tester) async {
+      final sent = <Map<String, dynamic>>[];
+      await _pump(tester, sent);
+      await _pick(tester, name);
+      expect(find.text('detail produk $id'), findsOneWidget);
+      expect(sent, isEmpty);
     });
-    await _pick(tester, 'AC Sharp Indoor');
-    expect(find.textContaining('Harga'), findsNothing);
-    await tester.enterText(find.byKey(const Key('receive-qty')), '3');
-    await tester.enterText(find.byKey(const Key('receive-outdoor-qty')), '3');
-    await _save(tester);
-
-    expect(sent.single['qty'], 3);
-    expect(sent.single['outdoorQty'], 3);
-    expect(sent.single.containsKey('buyPrice'), isFalse);
-    expect(find.text('Cetak Label'), findsOneWidget);
-    expect(find.byKey(const Key('receive-save')), findsNothing); // tidak bisa tersimpan dua kali
-  });
+  }
 
   testWidgets('jumlah kosong atau nol: tombol simpan mati', (tester) async {
     final sent = <Map<String, dynamic>>[];
     await _pump(tester, sent);
-    await _pick(tester, 'AC Window');
+    await _pick(tester, 'Kapasitor');
     await _save(tester);
     expect(sent, isEmpty);
   });

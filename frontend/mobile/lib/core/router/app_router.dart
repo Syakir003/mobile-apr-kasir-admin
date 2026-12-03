@@ -39,6 +39,7 @@ import '../../features/stock/stok_screen.dart';
 import '../../features/stock/receive_screen.dart';
 import '../../features/master/package/package_form_screen.dart';
 import '../../features/master/package/package_list_screen.dart';
+import '../../features/master/product/detail/product_detail_screen.dart';
 import '../../features/master/product/product_form_screen.dart';
 import '../../features/master/product/product_list_screen.dart';
 import '../../features/master/service/service_form_screen.dart';
@@ -151,6 +152,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: ':id/edit',
                 builder: (_, state) => _perItem(state, ProductFormScreen(initial: state.extra as Product?)),
+              ),
+              // Halaman detail Produk AC (Langkah 2): batch, unit, barang masuk, modal, label.
+              GoRoute(
+                path: ':id',
+                builder: (_, state) {
+                  final id = state.pathParameters['id']!;
+                  return ProductDetailScreen(key: ValueKey(id), productId: id);
+                },
               ),
             ],
           ),

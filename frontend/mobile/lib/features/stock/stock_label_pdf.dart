@@ -33,28 +33,36 @@ List<StockLabel> stockLabelsFrom(List rows, {required String name, String? role}
         ),
     ];
 
-/// Label A6, satu halaman per unit. QR berisi token yang discan saat Keluar
-/// Gudang; nama & peran dicetak supaya Indoor/Outdoor tidak tertukar.
-// ponytail: ukuran A6 sama dengan label AC pelanggan; ganti pageFormat bila stiker gudang sudah ditentukan.
+/// Ukuran stiker gudang, sama dengan web (`@page { size: 70mm 50mm; margin: 3mm; }` di
+/// stock/batches/[itemCostId]/print-labels).
+const stockLabelPageFormat =
+    PdfPageFormat(70 * PdfPageFormat.mm, 50 * PdfPageFormat.mm, marginAll: 3 * PdfPageFormat.mm);
+
+/// Label 70 x 50 mm, satu halaman per unit: QR (token yang discan saat Keluar Gudang) dan kode unit seperti web,
+/// ditambah INDOOR/OUTDOOR di atasnya supaya tidak tertukar saat ditempel (keputusan Dennis 2026-12-03). Nama
+/// produk tidak dicetak, sama dengan web.
 Future<Uint8List> buildStockLabelsPdf(List<StockLabel> labels) async {
   final doc = pw.Document(theme: await pdfTheme());
   for (final label in labels) {
     doc.addPage(
       pw.Page(
-        pageFormat: PdfPageFormat.a6,
+        pageFormat: stockLabelPageFormat,
         build: (context) => pw.Center(
           child: pw.Column(
             mainAxisAlignment: pw.MainAxisAlignment.center,
             children: [
-              if (label.roleText.isNotEmpty)
-                pw.Text(label.roleText,
-                    style: const pw.TextStyle(fontSize: 28, fontWeight: pw.FontWeight.bold)),
-              pw.SizedBox(height: 8),
-              pw.Text(label.name, textAlign: pw.TextAlign.center, style: const pw.TextStyle(fontSize: 13)),
-              pw.SizedBox(height: 12),
-              pw.BarcodeWidget(barcode: pw.Barcode.qrCode(), data: label.qrToken, width: 150, height: 150),
-              pw.SizedBox(height: 8),
-              pw.Text(label.code, style: const pw.TextStyle(fontSize: 12)),
+              if (label.roleText.isNotEmpty) ...[
+                pw.Text(label.roleText, style: const pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
+                pw.SizedBox(height: 2),
+              ],
+              pw.BarcodeWidget(
+                barcode: pw.Barcode.qrCode(),
+                data: label.qrToken,
+                width: 30 * PdfPageFormat.mm,
+                height: 30 * PdfPageFormat.mm,
+              ),
+              pw.SizedBox(height: 2),
+              pw.Text(label.code, style: const pw.TextStyle(fontSize: 8)),
             ],
           ),
         ),

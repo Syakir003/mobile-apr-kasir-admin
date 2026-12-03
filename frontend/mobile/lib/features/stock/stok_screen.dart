@@ -298,7 +298,8 @@ class _StockRowTile extends StatelessWidget {
     };
     return InkWell(
       key: Key('stock-row-${row.id}'),
-      onTap: () => context.go('/stok/detail', extra: row),
+      // Produk AC membuka halaman detail produk yang sama dengan menu Produk AC (Langkah 2); sparepart tetap di sini.
+      onTap: () => row.kind == 'product' ? context.push('/products/${row.id}') : context.go('/stok/detail', extra: row),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
         child: Row(

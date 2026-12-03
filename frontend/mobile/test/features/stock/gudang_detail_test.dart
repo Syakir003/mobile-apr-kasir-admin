@@ -281,13 +281,13 @@ void main() {
     tester.view.physicalSize = const Size(800, 3000);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    Object? opened;
+    String? opened;
     final router = GoRouter(routes: [
       GoRoute(path: '/', builder: (_, __) => const ProductListScreen()),
       GoRoute(
-        path: '/stok/detail',
+        path: '/products/:id',
         builder: (_, state) {
-          opened = state.extra;
+          opened = state.pathParameters['id'];
           return const Scaffold(body: Text('detail'));
         },
       ),
@@ -305,7 +305,6 @@ void main() {
     await tester.tap(find.text('AC Window'));
     await tester.pumpAndSettle();
     expect(find.text('detail'), findsOneWidget);
-    final row = opened as StockRow;
-    expect((row.id, row.kind, row.name, row.stock), ('p9', 'product', 'AC Window', 4));
+    expect(opened, 'p9');
   });
 }
