@@ -16,6 +16,7 @@ import '../notifications/notification_bell.dart';
 import 'job_list_logic.dart';
 import 'job_list_pdf.dart' show unitTypeText;
 import 'job_providers.dart';
+import '../../core/widgets/app_refresh.dart';
 import '../../core/widgets/app_skeleton.dart';
 import '../../core/widgets/empty_state.dart';
 
@@ -47,6 +48,8 @@ class JobListScreen extends ConsumerStatefulWidget {
 
 class _JobListScreenState extends ConsumerState<JobListScreen> {
   bool _showDone = false;
+  // Teknisi: tab status Job Saya; Aktif terbuka duluan.
+  TeknisiTab _tab = TeknisiTab.aktif;
   final _search = TextEditingController();
   String _dayFilter = 'all'; // 'all' | 'today' | 'tomorrow' | 'week' | YYYY-MM-DD
   late final String _todayKey = dayKey(DateTime.now());
@@ -138,6 +141,92 @@ class _JobListScreenState extends ConsumerState<JobListScreen> {
         _dayFilter = 'all';
       });
 
+  /// Tombol muat ulang dan tarik ke bawah: daftar job diambil lagi, jarak ikut dihitung ulang.
+  Future<void> _reload() async {
+    _distKey = '';
+    ref.invalidate(jobsForCurrentUserProvider);
+    await ref.read(jobsForCurrentUserProvider.future);
+  }
+
+  /// Job pada daftar: teknisi = semua job aktif (Selesai ada di layar Riwayat); admin/kasir = tab Aktif atau Selesai.
+  List<TechnicianJob> _listJobs(List<TechnicianJob> all, bool isTeknisi) =>
+      all.where((j) => (!isTeknisi && _showDone) ? !j.status.isActive : j.status.isActive).toList();
+
+  /// Baris (satu order = satu baris) yang lolos pencarian dan filter hari.
+  List<List<TechnicianJob>> _scopedRows(List<TechnicianJob> jobs, bool isAdmin) {
+    final term = _search.text.trim().toLowerCase();
+    return groupJobsByOrder(jobs)
+        .where((row) =>
+            (term.isEmpty || rowSearchText(row, includeTechnician: isAdmin).contains(term)) &&
+            row.any((j) => matchesDay(j, _dayFilter, _todayKey)))
+        .toList();
+  }
+
+  /// Tab status teknisi (Aktif | Menunggu Review) beserta jumlah baris tiap tab pada filter aktif.
+  Widget _teknisiTabs(Map<TeknisiTab, int>? counts) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(color: AppColors.slate100, borderRadius: BorderRadius.circular(AppRadius.sm)),
+      child: Row(children: [
+        for (final t in TeknisiTab.values)
+          Expanded(
+            child: Semantics(
+              selected: _tab == t,
+              button: true,
+              child: Material(
+                color: _tab == t ? Colors.white : Colors.transparent,
+                elevation: _tab == t ? 1 : 0,
+                shadowColor: Colors.black26,
+                borderRadius: BorderRadius.circular(AppRadius.sm - 2),
+                child: InkWell(
+                  key: Key('job-tab-${t.name}'),
+                  borderRadius: BorderRadius.circular(AppRadius.sm - 2),
+                  onTap: () => setState(() => _tab = t),
+                  child: SizedBox(
+                    height: 36,
+                    child: Center(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Text(t.label,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: _tab == t ? AppColors.tealDeep : AppColors.slate600,
+                                )),
+                            if (counts != null) ...[
+                              const SizedBox(width: 4),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6),
+                                decoration: BoxDecoration(
+                                  color: _tab == t ? AppColors.tealDeep : AppColors.slate200,
+                                  borderRadius: BorderRadius.circular(9),
+                                ),
+                                child: Text('${counts[t] ?? 0}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      height: 1.6,
+                                      fontWeight: FontWeight.w600,
+                                      color: _tab == t ? Colors.white : AppColors.slate600,
+                                    )),
+                              ),
+                            ],
+                          ]),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final role = ref.watch(currentUserProvider).value?.role;
@@ -145,6 +234,15 @@ class _JobListScreenState extends ConsumerState<JobListScreen> {
     final isAdmin = role == UserRole.admin;
     final jobsAsync = ref.watch(jobsForCurrentUserProvider);
     final pickedDate = _dayFilter.contains('-') ? _dayFilter : '';
+    final loaded = jobsAsync.valueOrNull;
+    Map<TeknisiTab, int>? tabCounts;
+    if (isTeknisi && loaded != null) {
+      tabCounts = {for (final t in TeknisiTab.values) t: 0};
+      for (final row in _scopedRows(_listJobs(loaded, true), isAdmin)) {
+        final t = teknisiTabOf(row);
+        if (t != null) tabCounts[t] = tabCounts[t]! + 1;
+      }
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -161,10 +259,7 @@ class _JobListScreenState extends ConsumerState<JobListScreen> {
           IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: 'Muat ulang',
-            onPressed: () {
-              _distKey = ''; // jarak ikut dihitung ulang
-              ref.invalidate(jobsForCurrentUserProvider);
-            },
+            onPressed: () => _reload().catchError((_) {}),
           ),
         ],
       ),
@@ -188,7 +283,9 @@ class _JobListScreenState extends ConsumerState<JobListScreen> {
                   ),
                 ],
               ),
-            ),
+            )
+          else
+            _teknisiTabs(tabCounts),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
             child: TextField(
@@ -243,23 +340,23 @@ class _JobListScreenState extends ConsumerState<JobListScreen> {
             ),
           ),
           Expanded(
-            child: jobsAsync.when(
+            child: AppRefresh(
+              onRefresh: _reload,
+              child: jobsAsync.when(
               loading: () => const AppSkeletonList(),
-              error: (e, _) => AppErrorState(error: e, title: 'Gagal memuat job'),
+              error: (e, _) => AppRefreshFill(
+                child: AppErrorState(error: e, title: 'Gagal memuat job', onRetry: _reload),
+              ),
               data: (all) {
                 // Teknisi: Selesai ada di layar Riwayat sendiri (sama seperti web).
-                final jobs = all
-                    .where((j) => (!isTeknisi && _showDone) ? !j.status.isActive : j.status.isActive)
-                    .toList();
+                final jobs = _listJobs(all, isTeknisi);
                 if (jobs.isEmpty) {
-                  return _EmptyState(showDone: _showDone);
+                  return AppRefreshFill(
+                      child: _EmptyState(text: _showDone ? 'Belum ada job selesai.' : 'Belum ada job aktif.'));
                 }
                 final term = _search.text.trim().toLowerCase();
-                var rows = groupJobsByOrder(jobs)
-                    .where((row) =>
-                        (term.isEmpty || rowSearchText(row, includeTechnician: isAdmin).contains(term)) &&
-                        row.any((j) => matchesDay(j, _dayFilter, _todayKey)))
-                    .toList();
+                var rows = _scopedRows(jobs, isAdmin);
+                if (isTeknisi) rows = rows.where((r) => teknisiTabOf(r) == _tab).toList();
 
                 // Jarak dihitung untuk job pada daftar Aktif/Selesai yang sedang dibuka (bukan hanya yang lolos
                 // pencarian), jadi mengetik di kolom cari tidak memicu perhitungan ulang.
@@ -279,14 +376,22 @@ class _JobListScreenState extends ConsumerState<JobListScreen> {
                 }
 
                 final header = _nearest ? _distanceSummary(rows, distances, distIds, isTeknisi) : null;
-                if (rows.isEmpty) {
-                  return _NoMatch(onReset: _resetFilters);
-                }
                 final filtersActive = term.isNotEmpty || _dayFilter != 'all';
+                if (rows.isEmpty) {
+                  return AppRefreshFill(
+                    child: isTeknisi && !filtersActive
+                        ? _EmptyState(text: _tab.emptyText)
+                        : _NoMatch(onReset: _resetFilters),
+                  );
+                }
+                final firstRow = 1 + (header == null ? 0 : 1);
                 return ListView.separated(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                  itemCount: rows.length + 1 + (header == null ? 0 : 1),
-                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemCount: rows.length + firstRow,
+                  // Teknisi: baris ringkas dalam satu panel, dipisah garis tipis; admin/kasir: kartu berjarak.
+                  separatorBuilder: (_, i) => isTeknisi && i >= firstRow
+                      ? const Divider(height: 1, thickness: 1, color: AppColors.slate100)
+                      : const SizedBox(height: 10),
                   itemBuilder: (_, i) {
                     // Jumlah job pada daftar (seperti lencana "Daftar Job" di web) + tombol Reset saat ada filter.
                     if (i == 0) {
@@ -309,8 +414,18 @@ class _JobListScreenState extends ConsumerState<JobListScreen> {
                       );
                     }
                     if (header != null && i == 1) return header;
-                    final row = rows[i - 1 - (header == null ? 0 : 1)];
+                    final row = rows[i - firstRow];
                     final d = distances[row];
+                    if (isTeknisi) {
+                      return TeknisiJobRow(
+                        group: row,
+                        todayKey: _todayKey,
+                        first: i == firstRow,
+                        last: i == rows.length + firstRow - 1,
+                        distance: d,
+                        distanceLoading: _loadingDist,
+                      );
+                    }
                     return JobQueueCard(
                       group: row,
                       showStaff: !isTeknisi,
@@ -326,6 +441,7 @@ class _JobListScreenState extends ConsumerState<JobListScreen> {
                   },
                 );
               },
+              ),
             ),
           ),
         ],
@@ -534,6 +650,131 @@ class JobCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Baris ringkas Job Saya (teknisi): pelanggan, unit dan jenis, lokasi, jadwal di kanan, dan tanda kecil bila
+/// sedang dikerjakan, dikembalikan admin, atau job komplain. Baris-baris membentuk satu panel putih ([first]/[last] = sudut membulat).
+class TeknisiJobRow extends StatelessWidget {
+  const TeknisiJobRow({
+    super.key,
+    required this.group,
+    required this.todayKey,
+    this.first = false,
+    this.last = false,
+    this.distance,
+    this.distanceLoading = false,
+  });
+
+  final List<TechnicianJob> group;
+  final String todayKey;
+  final bool first;
+  final bool last;
+  final RowDistance? distance;
+  final bool distanceLoading;
+
+  @override
+  Widget build(BuildContext context) {
+    final job = group.first;
+    final many = group.length > 1;
+    final customer = job.memberName.isEmpty ? 'Order servis' : job.memberName;
+    final unit = many ? '${group.length} unit AC' : (job.unitTitle.isEmpty ? 'Unit AC' : job.unitTitle);
+    final locations = rowLocations(group);
+    final location = locations.isEmpty
+        ? ''
+        : '${locations.first}${locations.length > 1 ? ' (+${locations.length - 1} lokasi lain)' : ''}';
+    final scheduled = group.map((j) => j.scheduledDate).whereType<DateTime>().firstOrNull;
+    final today = scheduled != null && dayKey(scheduled) == todayKey;
+    // Dikembalikan admin: catatan review masih ada dan job belum diajukan ulang (diajukan ulang mengosongkannya).
+    final sentBack =
+        group.any((j) => (j.reviewNote ?? '').trim().isNotEmpty && j.status != JobStatus.menungguReview);
+    final complaint = group.any((j) => j.isComplaint);
+    final working = rowStatus(group) == JobStatus.sedangDikerjakan;
+    const radius = Radius.circular(AppRadius.md);
+
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.vertical(top: first ? radius : Radius.zero, bottom: last ? radius : Radius.zero),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => context.push('/jobs/${job.id}'),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(customer,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.slate900)),
+                const SizedBox(height: 2),
+                Text('$unit · ${job.typeLabel}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12, color: AppColors.slate600)),
+                if (location.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Row(children: [
+                    const Icon(Icons.place_outlined, size: 13, color: AppColors.teal700),
+                    const SizedBox(width: 3),
+                    Expanded(
+                      child: Text(location,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12, color: AppColors.slate500)),
+                    ),
+                  ]),
+                ],
+                if (distance != null) ...[
+                  const SizedBox(height: 6),
+                  _DistanceBadge(d: distance!, loading: distanceLoading),
+                ],
+              ]),
+            ),
+            const SizedBox(width: 8),
+            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text(scheduleText(scheduled, todayKey),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: today ? AppColors.tealDeep : AppColors.slate700,
+                  )),
+              if (working) ...[
+                const SizedBox(height: 4),
+                const _RowTag('Dikerjakan', key: Key('working-tag'), fg: AppColors.amberInk, bg: AppColors.amberSurface),
+              ],
+              if (sentBack) ...[
+                const SizedBox(height: 4),
+                const _RowTag('Dikembalikan', key: Key('sent-back-tag'), fg: AppColors.dangerInk, bg: AppColors.dangerSurface),
+              ],
+              if (complaint) ...[
+                const SizedBox(height: 4),
+                const _RowTag('Komplain', key: Key('complaint-badge'), fg: AppColors.amberInk, bg: AppColors.amberSurface),
+              ],
+            ]),
+            const Padding(
+              padding: EdgeInsets.only(left: 2, top: 1),
+              child: Icon(Icons.chevron_right, size: 18, color: AppColors.slate400),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _RowTag extends StatelessWidget {
+  const _RowTag(this.text, {super.key, required this.fg, required this.bg});
+
+  final String text;
+  final Color fg;
+  final Color bg;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(6)),
+        child: Text(text, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: fg)),
+      );
 }
 
 /// Baris Antrian Servis (cerminan baris daftar di queue-client.tsx web): "pelanggan · unit", info AC dan lokasi kerja,
@@ -750,8 +991,8 @@ class _NoMatch extends StatelessWidget {
 }
 
 class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.showDone});
-  final bool showDone;
+  const _EmptyState({required this.text});
+  final String text;
 
   @override
   Widget build(BuildContext context) {
@@ -761,10 +1002,7 @@ class _EmptyState extends StatelessWidget {
         children: [
           const Icon(Icons.inbox_outlined, size: 48, color: AppColors.slate300),
           const SizedBox(height: 12),
-          Text(
-            showDone ? 'Belum ada job selesai.' : 'Belum ada job aktif.',
-            style: const TextStyle(color: AppColors.slate500),
-          ),
+          Text(text, style: const TextStyle(color: AppColors.slate500)),
         ],
       ),
     );

@@ -1242,6 +1242,7 @@ function MultiUnitJobView({ job, role }: { job: JobDetail; role: Role }) {
     for (const e of entries) queryClient.invalidateQueries({ queryKey: ['technician-jobs', e.id] });
     queryClient.invalidateQueries({ queryKey: ['technician-jobs', 'all'] });
     queryClient.invalidateQueries({ queryKey: ['technician-jobs', 'queue'] });
+    queryClient.invalidateQueries({ queryKey: ['technician-jobs', 'mine'] }); // Job Saya web (teknisi)
   };
   const submitAllMutation = useOrderAction<{ allInOrder: true }>(
     job.id,

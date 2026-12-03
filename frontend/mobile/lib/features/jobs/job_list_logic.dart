@@ -1,3 +1,4 @@
+import '../../core/utils/tanggal.dart';
 import '../../data/models/job_distance.dart';
 import '../../data/models/technician_job.dart';
 
@@ -158,3 +159,41 @@ List<String> rowLocations(List<TechnicianJob> row) {
 bool rowNeedsPrice(List<TechnicianJob> row) => row.any(
       (j) => !j.isComplaint && (j.findingsSentAt != null || j.status == JobStatus.menungguReview) && !j.priced,
     );
+
+// ---- Tab Job Saya (teknisi): Aktif (ditugaskan + sedang dikerjakan) | Menunggu Review ----
+
+/// Status satu baris (cerminan `rowStatusOf` di web): tahap paling awal di antara unitnya, KECUALI sudah ada unit yang
+/// sedang dikerjakan (satu unit jalan = seluruh baris "Sedang Dikerjakan").
+JobStatus rowStatus(List<TechnicianJob> row) {
+  final earliest = row.map((j) => j.status).reduce((a, b) => a.index <= b.index ? a : b);
+  final working = row.any((j) => j.status == JobStatus.sedangDikerjakan);
+  return working && earliest.index < JobStatus.sedangDikerjakan.index ? JobStatus.sedangDikerjakan : earliest;
+}
+
+enum TeknisiTab {
+  aktif('Aktif', 'Belum ada job aktif.'),
+  review('Menunggu Review', 'Tidak ada job yang menunggu review.');
+
+  const TeknisiTab(this.label, this.emptyText);
+  final String label;
+  final String emptyText;
+}
+
+/// Tab tempat sebuah baris tampil; null = bukan job aktif (selesai/dibatalkan).
+TeknisiTab? teknisiTabOf(List<TechnicianJob> row) => switch (rowStatus(row)) {
+      JobStatus.menungguPenugasan || JobStatus.assigned || JobStatus.sedangDikerjakan => TeknisiTab.aktif,
+      JobStatus.menungguReview => TeknisiTab.review,
+      JobStatus.selesai || JobStatus.dibatalkan => null,
+    };
+
+/// Jadwal ringkas di baris Job Saya: "Hari ini", "Besok", "Kemarin", atau tanggal (tahun hanya bila beda tahun).
+String scheduleText(DateTime? d, String todayKey) {
+  if (d == null) return 'Tanpa jadwal';
+  final key = dayKey(d);
+  if (key == todayKey) return 'Hari ini';
+  if (key == addDaysKey(todayKey, 1)) return 'Besok';
+  if (key == addDaysKey(todayKey, -1)) return 'Kemarin';
+  final l = d.toLocal();
+  final text = formatTanggalSingkat(l);
+  return l.year.toString() == todayKey.substring(0, 4) ? text.replaceFirst(RegExp(r' \d{4}$'), '') : text;
+}

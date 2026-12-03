@@ -21,6 +21,9 @@ TechnicianJob _job({
   String? notes,
   bool priced = true,
   DateTime? findingsSentAt,
+  String? reviewNote,
+  String type = 'pemasangan',
+  DateTime? scheduledDate,
 }) {
   return TechnicianJob(
     id: id,
@@ -28,7 +31,7 @@ TechnicianJob _job({
     memberId: 'm1',
     unitId: 'u1',
     technicianId: 't1',
-    type: 'pemasangan',
+    type: type,
     status: status,
     memberName: member,
     unitBrand: brand,
@@ -38,6 +41,8 @@ TechnicianJob _job({
     notes: notes,
     priced: priced,
     findingsSentAt: findingsSentAt,
+    reviewNote: reviewNote,
+    scheduledDate: scheduledDate,
   );
 }
 
@@ -239,8 +244,57 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(_wrap(user: teknisi, jobs: jobs));
     await tester.pumpAndSettle();
+    // Job menunggu review ada di tab-nya sendiri.
+    await tester.tap(find.byKey(const Key('job-tab-review')));
+    await tester.pumpAndSettle();
     expect(find.text('Jl. Mawar 5, Mojosari, Kabupaten Mojokerto'), findsOneWidget);
     expect(find.text('Andi'), findsNothing);
     expect(find.text('Tentukan harga jasa'), findsNothing);
+  });
+
+  testWidgets('teknisi: tab Aktif (ditugaskan + dikerjakan) terbuka duluan, Menunggu Review terpisah, dengan jumlahnya',
+      (tester) async {
+    await tester.pumpWidget(_wrap(user: teknisi, jobs: [
+      _job(id: 'a', status: JobStatus.assigned, member: 'Andi', orderId: 'o1', type: 'cuci'),
+      _job(id: 'b', status: JobStatus.assigned, member: 'Bayu', orderId: 'o2', reviewNote: 'Foto buram'),
+      _job(id: 'c', status: JobStatus.sedangDikerjakan, member: 'Citra', orderId: 'o3'),
+      // Satu order dua unit: satu sudah dikerjakan = seluruh baris bertanda Dikerjakan.
+      _job(id: 'd1', status: JobStatus.assigned, member: 'Dodi', orderId: 'o4', type: 'cuci'),
+      _job(id: 'd2', status: JobStatus.sedangDikerjakan, member: 'Dodi', orderId: 'o4', type: 'cuci'),
+      _job(id: 'e', status: JobStatus.menungguReview, member: 'Eka', orderId: 'o5'),
+      _job(id: 'f', status: JobStatus.selesai, member: 'Fajar', orderId: 'o6'),
+    ]));
+    await tester.pumpAndSettle();
+
+    String names() => [
+          for (final n in ['Andi', 'Bayu', 'Citra', 'Dodi', 'Eka', 'Fajar'])
+            if (find.text(n).evaluate().isNotEmpty) n
+        ].join(',');
+    expect(names(), 'Andi,Bayu,Citra,Dodi');
+    expect(find.text('LG Dualcool · Cuci AC'), findsOneWidget);
+    expect(find.text('2 unit AC · Cuci AC'), findsOneWidget);
+    expect(find.byKey(const Key('working-tag')), findsNWidgets(2)); // Citra + Dodi
+    expect(find.byKey(const Key('sent-back-tag')), findsOneWidget);
+    expect(find.text('Dikerjakan'), findsNWidgets(2)); // hanya tanda, bukan tab
+    expect(find.descendant(of: find.byKey(const Key('job-tab-aktif')), matching: find.text('4')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('job-tab-review')), matching: find.text('1')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('job-tab-review')));
+    await tester.pumpAndSettle();
+    expect(names(), 'Eka');
+  });
+
+  testWidgets('teknisi: tab kosong memberi pesan sendiri, filter hari tetap ada', (tester) async {
+    await tester.pumpWidget(_wrap(user: teknisi, jobs: [
+      _job(id: 'a', status: JobStatus.assigned, scheduledDate: DateTime.now()),
+    ]));
+    await tester.pumpAndSettle();
+    expect(find.text('Hari ini'), findsOneWidget); // jadwal ringkas di kanan baris
+    expect(find.byKey(const Key('job-sort-nearest')), findsOneWidget);
+    expect(find.text('Besok'), findsOneWidget); // chip filter hari
+
+    await tester.tap(find.byKey(const Key('job-tab-review')));
+    await tester.pumpAndSettle();
+    expect(find.text('Tidak ada job yang menunggu review.'), findsOneWidget);
   });
 }

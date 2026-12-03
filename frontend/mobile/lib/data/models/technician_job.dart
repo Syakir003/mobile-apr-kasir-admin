@@ -31,6 +31,7 @@ enum JobStatus {
 /// Indonesia dipetakan untuk yang dikenal, sisanya ditampilkan apa adanya.
 String jobTypeLabel(String type) => switch (type) {
       'pemasangan' => 'Pemasangan',
+      'perbaikan' => 'Perbaikan',
       'cuci' => 'Cuci AC',
       'service' => 'Service',
       'maintenance' => 'Maintenance',
