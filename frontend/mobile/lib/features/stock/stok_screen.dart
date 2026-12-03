@@ -23,6 +23,7 @@ const _reasonLabel = {
   'pemakaian': 'Pemakaian Job',
   'retur': 'Retur',
   'rusak': 'Rusak/Hilang',
+  'opname': 'Opname',
 };
 
 class StokScreen extends ConsumerStatefulWidget {
@@ -209,10 +210,18 @@ class _StokScreenState extends ConsumerState<StokScreen> {
                             fontWeight: FontWeight.w600,
                             color: AppColors.slate900)),
                     Text(
-                      '${_reasonLabel[m.reason] ?? m.reason}${m.at != null ? ' • ${_fmt(m.at!)}' : ''}',
+                      '${_reasonLabel[m.reason] ?? m.reason}'
+                      '${m.reasonDetail != null ? ': ${opnameReductionReasons[m.reasonDetail] ?? m.reasonDetail}' : ''}'
+                      '${m.at != null ? ' • ${_fmt(m.at!)}' : ''}',
                       style: const TextStyle(
                           fontSize: 12, color: AppColors.slate500),
                     ),
+                    if (m.note != null && m.note!.isNotEmpty)
+                      Text(m.note!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 12, color: AppColors.slate500)),
                   ],
                 ),
               ),

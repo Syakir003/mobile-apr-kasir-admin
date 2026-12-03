@@ -13,6 +13,7 @@ import { LoadingBlock } from '@/components/query-state';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 
 interface Product {
   id: string;
@@ -24,6 +25,17 @@ interface Product {
   pendingPrice?: boolean;
 }
 
+/** Alasan pengurangan stok AC; cermin `epos-backend/src/stock/opname-reason.ts` (ubah bersamaan). "Terjual" sengaja
+ * tidak ada: penjualan lewat Kasir lalu Keluar Gudang supaya ada invoice. */
+export const OPNAME_REDUCTION_REASONS = {
+  salah_input: 'Salah input',
+  hilang: 'Hilang',
+  rusak: 'Rusak',
+  retur_supplier: 'Retur ke supplier',
+  lainnya: 'Lainnya',
+} as const;
+type ReductionReason = keyof typeof OPNAME_REDUCTION_REASONS;
+
 /** Opname produk AC: ketik jumlah yang benar. Kalau lebih sedikit dari catatan, server menandai unit yang paling baru
  * masuk sebagai dihapus dan mengembalikan kodenya supaya labelnya dicabut. Menambah unit lewat Barang Masuk. */
 export function ProductOpname() {
@@ -34,6 +46,8 @@ export function ProductOpname() {
   const [value, setValue] = React.useState('');
   const [confirming, setConfirming] = React.useState(false);
   const [removed, setRemoved] = React.useState<string[]>([]);
+  const [reason, setReason] = React.useState<ReductionReason | null>(null);
+  const [note, setNote] = React.useState('');
 
   const productsQuery = useQuery({
     queryKey: ['products', 'opname'],
@@ -55,11 +69,21 @@ export function ProductOpname() {
   const mutation = useMutation({
     mutationFn: () =>
       apiClient.post<{ removedUnits?: string[]; delta: number }[]>('/stock/opname', {
-        items: [{ kind: 'product', refId: selected!.id, physicalQty: physical }],
+        items: [
+          {
+            kind: 'product',
+            refId: selected!.id,
+            physicalQty: physical,
+            reductionReason: reason ?? undefined,
+            reductionNote: note.trim() || undefined,
+          },
+        ],
       }),
     onSuccess: ([result]) => {
       setRemoved(result.removedUnits ?? []);
       setValue('');
+      setReason(null);
+      setNote('');
       toast.success(
         result.delta === 0 ? 'Stok sudah sesuai, tidak ada perubahan.' : `Stok dikoreksi ${result.delta} unit.`,
       );
@@ -103,6 +127,8 @@ export function ProductOpname() {
                     setSelectedId(p.id);
                     setValue('');
                     setRemoved([]);
+                    setReason(null);
+                    setNote('');
                   }}
                   className={`rounded-md px-2 py-2 text-left transition-colors hover:bg-accent ${selectedId === p.id ? 'bg-accent' : ''}`}
                 >
@@ -144,11 +170,46 @@ export function ProductOpname() {
                 </p>
               )}
               {less && (
-                <p role="status" className="rounded-md bg-amber-500/15 px-3 py-2 text-sm">
-                  {system - physical} unit yang paling baru masuk akan dihapus dari stok.
-                </p>
+                <>
+                  <p role="status" className="rounded-md bg-amber-500/15 px-3 py-2 text-sm">
+                    {system - physical} unit yang paling baru masuk akan dihapus dari stok.
+                  </p>
+                  <div className="grid gap-2">
+                    <p id="reduction-reason-label" className="text-sm font-medium">
+                      Alasan pengurangan <span className="text-destructive">*</span>
+                    </p>
+                    <div role="radiogroup" aria-labelledby="reduction-reason-label" className="flex flex-wrap gap-2">
+                      {(Object.keys(OPNAME_REDUCTION_REASONS) as ReductionReason[]).map((key) => (
+                        <Button
+                          key={key}
+                          type="button"
+                          role="radio"
+                          aria-checked={reason === key}
+                          variant={reason === key ? 'default' : 'outline'}
+                          size="sm"
+                          onClick={() => setReason(key)}
+                        >
+                          {OPNAME_REDUCTION_REASONS[key]}
+                        </Button>
+                      ))}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Unit terjual tidak dikurangi di sini. Catat lewat Kasir lalu Keluar Gudang supaya ada invoice.
+                    </p>
+                  </div>
+                  <label className="grid gap-1.5 text-sm font-medium">
+                    Catatan (opsional)
+                    <Textarea
+                      rows={2}
+                      maxLength={500}
+                      placeholder="Mis. kronologi singkat atau nomor surat retur"
+                      value={note}
+                      onChange={(e) => setNote(e.target.value)}
+                    />
+                  </label>
+                </>
               )}
-              <Button disabled={!less || mutation.isPending} onClick={() => setConfirming(true)}>
+              <Button disabled={!less || !reason || mutation.isPending} onClick={() => setConfirming(true)}>
                 {mutation.isPending ? 'Menyimpan...' : 'Koreksi stok'}
               </Button>
               {removed.length > 0 && (
@@ -170,7 +231,7 @@ export function ProductOpname() {
         open={confirming}
         onOpenChange={setConfirming}
         title="Kurangi stok AC?"
-        description={`${selected?.name}: stok dari ${system} menjadi ${physical} unit. ${system - (physical ?? 0)} unit yang paling baru masuk dihapus.`}
+        description={`${selected?.name}: stok dari ${system} menjadi ${physical} unit. ${system - (physical ?? 0)} unit yang paling baru masuk dihapus. Alasan: ${reason ? OPNAME_REDUCTION_REASONS[reason] : '-'}.`}
         confirmLabel="Ya, kurangi"
         destructive
         onConfirm={() => mutation.mutate()}

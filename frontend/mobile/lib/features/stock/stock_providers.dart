@@ -69,16 +69,33 @@ StockCounts stockCounts(Iterable<StockRow> rows) {
   return (habis: habis, menipis: menipis, aman: aman);
 }
 
+/// Alasan pengurangan stok Produk AC lewat opname; cermin
+/// `epos-backend/src/stock/opname-reason.ts` (ubah bersamaan). "Terjual"
+/// sengaja tidak ada: penjualan lewat Kasir lalu Keluar Gudang.
+const opnameReductionReasons = {
+  'salah_input': 'Salah input',
+  'hilang': 'Hilang',
+  'rusak': 'Rusak',
+  'retur_supplier': 'Retur ke supplier',
+  'lainnya': 'Lainnya',
+};
+
 class MovementRow {
   const MovementRow({
     required this.name,
     required this.qtyChange,
     required this.reason,
+    this.reasonDetail,
+    this.note,
     this.at,
   });
   final String name;
   final num qtyChange;
   final String reason;
+
+  /// Opname Produk AC yang berkurang: kunci [opnameReductionReasons].
+  final String? reasonDetail;
+  final String? note;
   final DateTime? at;
 }
 
@@ -146,6 +163,8 @@ final stockOverviewProvider =
           name: '${(r as Map)['name']}',
           qtyChange: _numFromNest(r['qtyChange']),
           reason: '${r['reason']}',
+          reasonDetail: r['reasonDetail'] as String?,
+          note: r['note'] as String?,
           at: DateTime.tryParse('${r['createdAt']}')?.toLocal(),
         ),
     ],

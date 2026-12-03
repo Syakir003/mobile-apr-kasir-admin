@@ -13,6 +13,7 @@ import { StockInDto } from './dto/stock-in.dto';
 import { AdjustStockDto } from './dto/adjust-stock.dto';
 import { StockOpnameDto } from './dto/stock-opname.dto';
 import { StockMovementsQueryDto } from './dto/stock-movements-query.dto';
+import { OPNAME_REDUCTION_REASONS } from './opname-reason';
 
 // Admin + gudang (staf stok). Beda dari checkout (Siklus 1) yang admin+kasir boleh.
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -67,7 +68,10 @@ export class StockController {
     if (selisih.length > 0 && user.role !== 'admin') {
       const top = selisih
         .slice(0, 3)
-        .map((r) => `${r.name} ${r.delta > 0 ? '+' : ''}${r.delta}`)
+        .map((r) => {
+          const reason = r.reductionReason ? ` (${OPNAME_REDUCTION_REASONS[r.reductionReason]})` : '';
+          return `${r.name} ${r.delta > 0 ? '+' : ''}${r.delta}${reason}`;
+        })
         .join(', ');
       void this.notifications.notifyRoles(['admin'], {
         title: 'Hasil Opname Stok',

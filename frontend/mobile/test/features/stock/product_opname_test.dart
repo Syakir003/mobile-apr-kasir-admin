@@ -40,24 +40,50 @@ Future<void> _qty(WidgetTester t, String v) async {
 }
 
 void main() {
-  testWidgets('jumlah lebih kecil: konfirmasi, kirim, lalu daftar label yang dicabut', (t) async {
+  testWidgets('jumlah lebih kecil: wajib alasan, konfirmasi, kirim, lalu daftar label yang dicabut', (t) async {
     final sent = await _pump(t, reserved: 1);
     expect(find.textContaining('Tercatat tersedia: 4 unit'), findsOneWidget);
     expect(find.textContaining('1 unit sudah dipesan invoice'), findsOneWidget);
     await _qty(t, '2');
+    expect(_submit(t).onPressed, isNull, reason: 'alasan belum dipilih');
+    expect(find.text('Terjual'), findsNothing);
+    await t.tap(find.byKey(const Key('opname-reason-hilang')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('opname-note')), '  dicek ulang tidak ada  ');
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('opname-product-submit')));
     await t.pumpAndSettle();
     expect(sent, isEmpty); // belum dikonfirmasi
+    expect(find.textContaining('Alasan: Hilang'), findsOneWidget);
     await t.tap(find.text('Ya, kurangi'));
     await t.pumpAndSettle();
 
     expect(sent.single, {
       'items': [
-        {'kind': 'product', 'refId': 'p1', 'physicalQty': 2},
+        {
+          'kind': 'product',
+          'refId': 'p1',
+          'physicalQty': 2,
+          'reductionReason': 'hilang',
+          'reductionNote': 'dicek ulang tidak ada',
+        },
       ],
     });
     expect(find.textContaining('Cabut label'), findsOneWidget);
     expect(find.textContaining('PRD-0001-U0004'), findsOneWidget);
+  });
+
+  testWidgets('catatan kosong tidak dikirim', (t) async {
+    final sent = await _pump(t);
+    await _qty(t, '3');
+    await t.tap(find.byKey(const Key('opname-reason-salah_input')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('opname-product-submit')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Ya, kurangi'));
+    await t.pumpAndSettle();
+    expect((sent.single['items'] as List).single,
+        {'kind': 'product', 'refId': 'p1', 'physicalQty': 3, 'reductionReason': 'salah_input'});
   });
 
   testWidgets('sama atau lebih besar: tombol mati, tambahan diarahkan ke Terima Barang', (t) async {

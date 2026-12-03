@@ -28,6 +28,68 @@ final productOpnameCallerProvider = Provider<Future<List<String>> Function(Map<S
   };
 });
 
+/// Pilihan alasan pengurangan stok AC (wajib) + catatan (opsional). Dipakai
+/// Opname Produk AC dan Edit Produk AC gudang (`gudang_item_screens.dart`).
+class ReductionReasonPicker extends StatelessWidget {
+  const ReductionReasonPicker({
+    super.key,
+    required this.reason,
+    required this.note,
+    required this.onChanged,
+    this.enabled = true,
+  });
+
+  /// Kunci [opnameReductionReasons] yang terpilih.
+  final String? reason;
+  final TextEditingController note;
+  final ValueChanged<String> onChanged;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text.rich(TextSpan(
+          text: 'Alasan pengurangan ',
+          style: TextStyle(fontWeight: FontWeight.w600),
+          children: [TextSpan(text: '*', style: TextStyle(color: AppColors.danger))],
+        )),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final e in opnameReductionReasons.entries)
+              ChoiceChip(
+                key: Key('opname-reason-${e.key}'),
+                label: Text(e.value),
+                selected: reason == e.key,
+                onSelected: enabled ? (_) => onChanged(e.key) : null,
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Unit terjual tidak dikurangi di sini. Catat lewat Kasir lalu Keluar Gudang supaya ada invoice.',
+          style: TextStyle(fontSize: 12, color: AppColors.slate500),
+        ),
+        const SizedBox(height: 12),
+        const Text('Catatan (opsional)', style: TextStyle(fontWeight: FontWeight.w600)),
+        const SizedBox(height: 8),
+        TextField(
+          key: const Key('opname-note'),
+          controller: note,
+          enabled: enabled,
+          maxLines: 2,
+          maxLength: 500,
+          decoration: const InputDecoration(hintText: 'Mis. kronologi singkat atau nomor surat retur'),
+        ),
+      ],
+    );
+  }
+}
+
 class ProductOpnameForm extends ConsumerStatefulWidget {
   const ProductOpnameForm({super.key, required this.products, this.initialId});
 
@@ -41,7 +103,11 @@ class ProductOpnameForm extends ConsumerStatefulWidget {
 class _ProductOpnameFormState extends ConsumerState<ProductOpnameForm> {
   late String? _id = widget.initialId;
   final _qty = TextEditingController();
+  final _note = TextEditingController();
   bool _busy = false;
+
+  /// Kunci [opnameReductionReasons]; wajib dipilih sebelum stok dikurangi.
+  String? _reason;
 
   /// Hasil terakhir, supaya daftar labelnya tidak hilang begitu saja.
   List<String> _removed = const [];
@@ -49,17 +115,24 @@ class _ProductOpnameFormState extends ConsumerState<ProductOpnameForm> {
   @override
   void dispose() {
     _qty.dispose();
+    _note.dispose();
     super.dispose();
   }
 
-  Future<void> _submit(StockRow item, int physical) async {
+  void _resetReason() {
+    _reason = null;
+    _note.clear();
+  }
+
+  Future<void> _submit(StockRow item, int physical, String reason) async {
     final system = item.stock.toInt();
     final sure = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Kurangi stok AC?'),
         content: Text('${item.name}: stok dari $system menjadi $physical unit. '
-            '${system - physical} unit yang paling baru masuk dihapus.'),
+            '${system - physical} unit yang paling baru masuk dihapus. '
+            'Alasan: ${opnameReductionReasons[reason]}.'),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Batal')),
           FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Ya, kurangi')),
@@ -72,7 +145,13 @@ class _ProductOpnameFormState extends ConsumerState<ProductOpnameForm> {
     try {
       final removed = await ref.read(productOpnameCallerProvider)({
         'items': [
-          {'kind': 'product', 'refId': item.id, 'physicalQty': physical},
+          {
+            'kind': 'product',
+            'refId': item.id,
+            'physicalQty': physical,
+            'reductionReason': reason,
+            if (_note.text.trim().isNotEmpty) 'reductionNote': _note.text.trim(),
+          },
         ],
       });
       if (!mounted) return;
@@ -80,6 +159,7 @@ class _ProductOpnameFormState extends ConsumerState<ProductOpnameForm> {
       setState(() {
         _removed = removed;
         _qty.clear();
+        _resetReason();
       });
     } catch (e) {
       if (!mounted) return;
@@ -116,6 +196,7 @@ class _ProductOpnameFormState extends ConsumerState<ProductOpnameForm> {
                     _id = v;
                     _removed = const [];
                     _qty.clear();
+                    _resetReason();
                   }),
         ),
         if (item != null) ...[
@@ -144,17 +225,27 @@ class _ProductOpnameFormState extends ConsumerState<ProductOpnameForm> {
               child: Text('Lebih banyak dari catatan. Masukkan unit tambahan lewat Terima Barang supaya dapat QR.',
                   style: TextStyle(color: AppColors.danger)),
             ),
-          if (physical != null && physical < system)
+          if (physical != null && physical < system) ...[
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text('${system - physical} unit yang paling baru masuk akan dihapus.'),
             ),
+            const SizedBox(height: 16),
+            ReductionReasonPicker(
+              reason: _reason,
+              note: _note,
+              enabled: !_busy,
+              onChanged: (r) => setState(() => _reason = r),
+            ),
+          ],
           const SizedBox(height: 16),
           SizedBox(
             height: 52,
             child: FilledButton.icon(
               key: const Key('opname-product-submit'),
-              onPressed: !_busy && physical != null && physical < system ? () => _submit(item, physical) : null,
+              onPressed: !_busy && physical != null && physical < system && _reason != null
+                  ? () => _submit(item, physical, _reason!)
+                  : null,
               icon: const Icon(Icons.fact_check_outlined),
               label: Text(_busy ? 'Menyimpan...' : 'Koreksi stok'),
             ),
