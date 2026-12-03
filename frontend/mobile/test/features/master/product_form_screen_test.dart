@@ -335,6 +335,7 @@ void main() {
       expect(_text(tester, 'priceSingle'), '4.000.000');
       expect(find.byKey(const Key('role')), findsNothing);
       expect(find.byKey(const Key('stock')), findsNothing);
+      expect(find.textContaining('tidak bisa dilepas atau diganti'), findsOneWidget);
       await _type(tester, 'outdoor-name', 'Outdoor Baru');
       await _submit(tester);
 
@@ -362,6 +363,7 @@ void main() {
               _product('i9', 'Indoor lain', role: 'indoor'),
             ],
           ));
+      expect(find.textContaining('tidak bisa dilepas atau diganti'), findsNothing);
       await tester.tap(find.byKey(const Key('pair-buka')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('pair-opsi-i9')), findsNothing);

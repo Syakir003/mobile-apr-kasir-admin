@@ -1216,6 +1216,11 @@ export default function ProdukPage() {
                         : 'Isi nama unit Outdoor-nya. Detail lain (merek, PK, BTU, harga jual, dst) bisa dilengkapi belakangan lewat Edit.'}
                     </p>
                   </div>
+                  {editing && outdoorDraft.id && (
+                    <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-200">
+                      Pasangan yang sudah terpasang tidak bisa dilepas atau diganti, karena akan mengacaukan perhitungan stok dan modal. Di sini hanya bisa mengubah nama dan harga satuan Outdoor.
+                    </p>
+                  )}
                   {outdoorLoading ? (
                     <LoadingBlock label="Memuat data Outdoor" />
                   ) : (
