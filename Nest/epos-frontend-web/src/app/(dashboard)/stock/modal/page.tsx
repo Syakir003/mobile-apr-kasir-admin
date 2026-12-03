@@ -13,8 +13,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CostDialog, type CostRow } from './cost-dialog';
 
-// Admin saja (lihat proxy.ts & @Roles di StockController): harga modal batch
-// yang belum diisi gudang, dan koreksi yang salah ketik.
+// Admin dan gudang (lihat proxy.ts & StockController): harga modal batch yang belum diisi, dan koreksi
+// yang salah ketik. Gudang hanya mendapat batch produk AC (disaring server di StockCostService).
 function ModalBarang() {
   const params = useSearchParams();
   const refId = params.get('refId');

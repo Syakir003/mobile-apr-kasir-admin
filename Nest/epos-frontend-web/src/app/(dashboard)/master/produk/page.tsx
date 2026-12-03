@@ -1,7 +1,6 @@
 'use client';
 
 import * as React from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { isPageNumber, useUrlFilters, type FilterRules } from '@/lib/use-url-filters';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -9,7 +8,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { toast } from 'sonner';
-import { ClipboardCheck, Boxes, ChevronDown, ChevronRight, PackagePlus, Pencil, Plus, RotateCcw, Tags, Trash2, X } from 'lucide-react';
+import { Boxes, ChevronDown, ChevronRight, PackagePlus, Pencil, Plus, RotateCcw, Tags, Trash2, X } from 'lucide-react';
 
 import { apiClient, ApiError } from '@/lib/api-client';
 import { formatRupiah } from '@/lib/format';
@@ -28,7 +27,6 @@ import { StatusFilterSelect, type MasterDataStatus } from '@/components/master-d
 import { PAGE_SIZE, PaginationFooter, SearchBox } from '@/components/master-data/list-controls';
 import { DeactivateDialog } from '@/components/master-data/deactivate-dialog';
 import { Input } from '@/components/ui/input';
-import { FixPendingDialog } from '@/components/fix-pending-dialog';
 import { Label } from '@/components/ui/label';
 import { CurrencyInput } from '@/components/ui/currency-input';
 import { Textarea } from '@/components/ui/textarea';
@@ -378,10 +376,9 @@ const PRODUK_FILTER_RULES: FilterRules<typeof PRODUK_FILTER_DEFAULTS> = {
 };
 
 export default function ProdukPage() {
-  // Gudang boleh menambah (harga Ritel saja); ubah & hapus admin saja.
+  // Gudang punya hak yang sama dengan admin di halaman ini (keputusan 2026-12-03).
   const role = useRole();
-  const isAdmin = role === 'admin';
-  const isGudang = role === 'gudang';
+  const isAdmin = role === 'admin' || role === 'gudang';
   const router = useRouter();
   const queryClient = useQueryClient();
   const [dialogOpen, setDialogOpen] = React.useState(false);
@@ -398,7 +395,6 @@ export default function ProdukPage() {
   const page = Number(filters.hal);
   const setPage = (value: number) => setFilters({ hal: String(value) });
   const [deactivating, setDeactivating] = React.useState<Product | null>(null);
-  const [fixing, setFixing] = React.useState<Product | null>(null);
   // BARU (2026-09-25) — pilihan jenis input pas Tambah Produk: unit tunggal
   // (Indoor/Outdoor) atau Split (dua-duanya sekaligus, langsung kepasangkan).
   const [mode, setMode] = React.useState<'indoor' | 'outdoor' | 'split'>('indoor');
@@ -457,14 +453,7 @@ export default function ProdukPage() {
   });
 
   const form = useForm<ProductFormValues>({
-    // Gudang boleh mengosongkan harga jual (disimpan "menunggu harga").
-    resolver: zodResolver(
-      isGudang
-        ? productSchema.extend({
-            sellPrice: z.string().refine((v) => v.trim() === '' || !Number.isNaN(Number(v)), 'Harus berupa angka'),
-          })
-        : productSchema,
-    ),
+    resolver: zodResolver(productSchema),
     defaultValues: emptyValues,
   });
 
@@ -721,7 +710,7 @@ export default function ProdukPage() {
           outdoorQty: initialOutdoorQty,
           pairMode: 'lengkap',
           outdoorRefId: outdoorId,
-          ...(isGudang ? {} : { buyPrice: Number(initialStock.buyPrice) }),
+          buyPrice: Number(initialStock.buyPrice),
           note: 'Stok awal',
           confirmOverride: true,
         });
@@ -730,7 +719,7 @@ export default function ProdukPage() {
           kind: 'product',
           refId: productId,
           qty: initialIndoorQty,
-          ...(isGudang ? {} : { buyPrice: Number(initialStock.buyPrice) }),
+          buyPrice: Number(initialStock.buyPrice),
           note: 'Stok awal',
           confirmOverride: true,
         });
@@ -757,7 +746,7 @@ export default function ProdukPage() {
       toast.error('Stok awal Indoor minimal 1 kalau ada stok awal Outdoor (modal paket nempel di Indoor).');
       return false;
     }
-    if (!isGudang && initialTotalQty > 0 && !(Number(initialStock.buyPrice) > 0)) {
+    if (initialTotalQty > 0 && !(Number(initialStock.buyPrice) > 0)) {
       toast.error(mode === 'split' ? 'Modal paket wajib diisi kalau ada stok awal.' : 'Modal wajib diisi kalau ada stok awal.');
       return false;
     }
@@ -808,7 +797,7 @@ export default function ProdukPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <StatusFilterSelect value={status} onChange={setStatus} />
-          {(isAdmin || isGudang) && (
+          {isAdmin && (
             <Button onClick={openCreate}>
               <Plus />
               Tambah Produk
@@ -889,8 +878,6 @@ export default function ProdukPage() {
         isAdmin={isAdmin}
         onEdit={openEdit}
         onDeactivate={setDeactivating}
-        onFix={isGudang ? setFixing : undefined}
-        hidePrice={isGudang}
         onRowClick={(p) => router.push(`/master/produk/${p.id}`)}
       />
 
@@ -1016,8 +1003,7 @@ export default function ProdukPage() {
                   </FormItem>
                 )}
               />
-              {!isGudang && (
-                <FormField
+              <FormField
                   control={form.control}
                   name="sellPrice"
                   render={({ field }) => (
@@ -1043,21 +1029,13 @@ export default function ProdukPage() {
                     </FormItem>
                   )}
                 />
-              )}
               {/* Harga per tipe pembeli (2026-10-13) — opsional. Kosong =
                   member tipe itu tidak bisa membeli produk ini dengan harga
                   otomatis (kasir harus isi harga manual). */}
-              {isGudang ? (
-                <p className="text-sm text-muted-foreground">
-                  Harga diisi admin. Barang belum bisa dijual sampai admin mengisinya.
-                </p>
-              ) : (
-                <p className="-mb-2 text-xs text-muted-foreground">
-                  Harga khusus untuk pembeli bertipe Installer atau Reseller. Kosongkan kalau tidak ada - kasir
-                  lalu mengisi harganya sendiri saat checkout.
-                </p>
-              )}
-              {!isGudang && (
+              <p className="-mb-2 text-xs text-muted-foreground">
+                Harga khusus untuk pembeli bertipe Installer atau Reseller. Kosongkan kalau tidak ada - kasir
+                lalu mengisi harganya sendiri saat checkout.
+              </p>
               <div className="grid grid-cols-2 gap-4">
                 <FormField
                   control={form.control}
@@ -1086,13 +1064,11 @@ export default function ProdukPage() {
                   )}
                 />
               </div>
-              )}
               {/* Harga satuan (opsional): Indoor yang berpasangan = Harga Indoor
                   Satuan; produk yang jadi Outdoor pasangan = Harga Outdoor Satuan.
                   Dipakai kasir saat unit ini dijual sendiri (bukan sepaket);
                   kosong = kasir wajib mengetik harga. Harga paket di atas tetap wajib. */}
-              {!isGudang &&
-                ((!editing && mode === 'split') ||
+              {((!editing && mode === 'split') ||
                   editing?.pairedProductId ||
                   (pairPick && roleDraft !== 'outdoor') ||
                   editingIsPairTarget) && (
@@ -1281,17 +1257,13 @@ export default function ProdukPage() {
                           setOutdoorDraft((prev) => ({ ...prev, name: e.target.value }))
                         }
                       />
-                      {!isGudang && (
-                        <>
-                        <Label htmlFor="outdoor-single-price">Harga Outdoor Satuan - Ritel (opsional)</Label>
-                        <CurrencyInput
-                          id="outdoor-single-price"
-                          placeholder="Belum diisi"
-                          value={outdoorDraft.priceSingle}
-                          onChange={(v) => setOutdoorDraft((prev) => ({ ...prev, priceSingle: v }))}
-                        />
-                        </>
-                      )}
+                      <Label htmlFor="outdoor-single-price">Harga Outdoor Satuan - Ritel (opsional)</Label>
+                      <CurrencyInput
+                        id="outdoor-single-price"
+                        placeholder="Belum diisi"
+                        value={outdoorDraft.priceSingle}
+                        onChange={(v) => setOutdoorDraft((prev) => ({ ...prev, priceSingle: v }))}
+                      />
                         </>
                       )}
                       {/* Klarifikasi harga (2026-09-25, disederhanakan
@@ -1362,7 +1334,7 @@ export default function ProdukPage() {
                       />
                     </div>
                   )}
-                  {!isGudang && initialTotalQty > 0 && (
+                  {initialTotalQty > 0 && (
                     <div className="grid gap-2">
                       <Label htmlFor="initial-buy-price">
                         {mode === 'split' ? 'Modal Paket (Indoor + Outdoor)' : 'Modal'}
@@ -1425,15 +1397,6 @@ export default function ProdukPage() {
         </DialogContent>
       </Dialog>
 
-      {fixing && (
-        <FixPendingDialog
-          path={`/products/${fixing.id}`}
-          item={{ name: fixing.name, category: fixing.category }}
-          onClose={() => setFixing(null)}
-          onSaved={() => queryClient.invalidateQueries({ queryKey: ['products'] })}
-        />
-      )}
-
       {deactivating && (
         <DeactivateDialog
           open={!!deactivating}
@@ -1461,13 +1424,7 @@ function ProductTable({
   onEdit,
   onDeactivate,
   onRowClick,
-  onFix,
-  hidePrice,
 }: {
-  /** Gudang tidak melihat harga (server juga tidak mengirimnya). */
-  hidePrice?: boolean;
-  /** Diisi untuk gudang: tombol "Edit" (nama & kategori). */
-  onFix?: (p: Product) => void;
   isAdmin: boolean;
   products: Product[] | undefined;
   search: string;
@@ -1552,7 +1509,7 @@ function ProductTable({
             <TableHead>Nama</TableHead>
             <TableHead>Merek / Tipe</TableHead>
             <TableHead>Stok</TableHead>
-            {!hidePrice && <TableHead>Harga Jual</TableHead>}
+            <TableHead>Harga Jual</TableHead>
             <TableHead>Status</TableHead>
             <TableHead className="w-16" />
           </TableRow>
@@ -1621,21 +1578,26 @@ function ProductTable({
                       <Badge variant="warning">Belum ada stok</Badge>
                     )}
                   </TableCell>
-                  {!hidePrice && (
-                    <TableCell>
+                  <TableCell>
+                    {/* Satu elemen: di kartu HP isi sel jadi item flex, dan teks harga yang lepas ikut menyusut
+                        sampai patah di tengah angka. */}
+                    <div>
                       {formatRupiah(p.sellPrice)}
                       {(p.priceInstaller !== null || p.priceReseller !== null) && (
                         <p className="whitespace-nowrap text-xs text-muted-foreground">
-                          {[
-                            p.priceInstaller !== null && `Installer ${formatRupiah(p.priceInstaller)}`,
-                            p.priceReseller !== null && `Reseller ${formatRupiah(p.priceReseller)}`,
-                          ]
-                            .filter(Boolean)
-                            .join(' • ')}
+                          {/* inline-block: di HP, kalau tarif harus turun baris, turunnya per tarif (bukan di antara
+                              "Reseller" dan angkanya). */}
+                          {p.priceInstaller !== null && (
+                            <span className="inline-block">Installer {formatRupiah(p.priceInstaller)}</span>
+                          )}
+                          {p.priceInstaller !== null && p.priceReseller !== null && ' • '}
+                          {p.priceReseller !== null && (
+                            <span className="inline-block">Reseller {formatRupiah(p.priceReseller)}</span>
+                          )}
                         </p>
                       )}
-                    </TableCell>
-                  )}
+                    </div>
+                  </TableCell>
                   <TableCell>
                     <Badge variant={p.active ? 'success' : 'secondary'}>
                       {p.active ? 'Aktif' : isPendingPrice(p) ? 'Menunggu harga' : 'Nonaktif'}
@@ -1673,26 +1635,6 @@ function ProductTable({
                       </Button>
                         </>
                       )}
-                      {onFix && (
-                        <Button variant="ghost" size="icon" title="Koreksi stok" asChild>
-                          <Link href={`/stock/opname?produk=${p.id}`} onClick={(e) => e.stopPropagation()}>
-                            <ClipboardCheck className="size-4" />
-                          </Link>
-                        </Button>
-                      )}
-                      {onFix && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          title="Edit"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onFix(p);
-                          }}
-                        >
-                          <Pencil className="size-4" />
-                        </Button>
-                      )}
                       <ChevronRight className="size-4 text-muted-foreground" />
                     </div>
                   </TableCell>
@@ -1700,17 +1642,21 @@ function ProductTable({
                 {isExpanded && p.pairedProduct && (
                   <TableRow className="bg-muted/30">
                     <TableCell />
-                    <TableCell colSpan={hidePrice ? 4 : 5}>
+                    <TableCell colSpan={5}>
                       {outdoor ? (
                         <div className="flex items-center justify-between gap-2 py-1 pl-4 text-sm">
                           <div>
                             <span className="text-muted-foreground">Outdoor: </span>
                             <span className="font-medium">{outdoor.name}</span>
                             <span className="text-muted-foreground">
-                              {' '}
-                              • {[outdoor.brand, outdoor.type].filter(Boolean).join(' • ') || '-'} •{' '}
-                              {outdoor.stock > 0 ? `${outdoor.stock} unit` : 'Belum ada stok'}
-                              {!hidePrice && ` • ${formatRupiah(outdoor.sellPrice)}`}
+                              {' • '}
+                              {[
+                                [outdoor.brand, outdoor.type].filter(Boolean).join(' • '),
+                                outdoor.stock > 0 ? `${outdoor.stock} unit` : 'Belum ada stok',
+                                formatRupiah(outdoor.sellPrice),
+                              ]
+                                .filter(Boolean)
+                                .join(' • ')}
                             </span>
                             {!outdoor.active && (
                               <Badge variant="secondary" className="ml-2">

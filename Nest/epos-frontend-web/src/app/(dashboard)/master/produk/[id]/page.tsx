@@ -8,5 +8,7 @@ export default async function ProductDetailPage({
 }) {
   const { id } = await params;
   const { user } = await requireSession();
-  return <ProductDetailClient productId={id} isAdmin={user.role === 'admin'} />;
+  // Gudang sama dengan admin di halaman produk (keputusan 2026-12-03).
+  const canManage = user.role === 'admin' || user.role === 'gudang';
+  return <ProductDetailClient productId={id} isAdmin={canManage} />;
 }
