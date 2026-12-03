@@ -35,6 +35,86 @@ const _maxDistanceJobs = 300;
 const _distancePoll = Duration(seconds: 2);
 const _maxDistancePolls = 45;
 
+const _statusTabs = <(JobStatus?, String)>[
+  (null, 'Semua'),
+  (JobStatus.assigned, 'Ditugaskan'),
+  (JobStatus.menungguReview, 'Menunggu Review'),
+];
+
+/// Pilihan status untuk teknisi: tiga kolom sama lebar (jumlah di atas, nama di bawah) supaya
+/// "Menunggu Review" tidak terpotong di HP sempit seperti pada deretan chip yang bisa digeser.
+class _StatusTabs extends StatelessWidget {
+  const _StatusTabs({required this.selected, required this.counts, required this.onSelect});
+
+  final JobStatus? selected;
+  final Map<JobStatus?, int> counts;
+  final ValueChanged<JobStatus?> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    // Material (bukan Container berlatar) supaya isian segmen terpilih (Ink) tergambar di atas putihnya.
+    return Material(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        side: const BorderSide(color: AppColors.hairline),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(3),
+        child: Row(
+        children: [
+          for (final (s, label) in _statusTabs)
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: selected == s,
+                child: InkWell(
+                  key: Key('job-status-${s?.value ?? 'semua'}'),
+                  borderRadius: BorderRadius.circular(AppRadius.md - 3),
+                  onTap: () => onSelect(s),
+                  child: Ink(
+                    padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 4),
+                    decoration: BoxDecoration(
+                      color: selected == s ? AppColors.tealDeep : Colors.transparent,
+                      borderRadius: BorderRadius.circular(AppRadius.md - 3),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          counts[s]?.toString() ?? '–',
+                          style: TextStyle(
+                            fontFamily: AppFonts.body,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: selected == s ? Colors.white : AppColors.slate900,
+                          ),
+                        ),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            label,
+                            style: TextStyle(
+                              fontFamily: AppFonts.body,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: selected == s ? Colors.white : AppColors.slate600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Daftar job teknisi. Teknisi melihat job miliknya ("Job Saya"), admin/kasir
 /// melihat seluruh job. Difilter Aktif vs Selesai, dicari, disaring hari, dan bisa diurutkan "Terdekat dari Toko"
 /// (sama dengan Antrian Servis di web).
@@ -47,6 +127,7 @@ class JobListScreen extends ConsumerStatefulWidget {
 
 class _JobListScreenState extends ConsumerState<JobListScreen> {
   bool _showDone = false;
+  JobStatus? _status; // filter status khusus teknisi; null = semua
   final _search = TextEditingController();
   String _dayFilter = 'all'; // 'all' | 'today' | 'tomorrow' | 'week' | YYYY-MM-DD
   late final String _todayKey = dayKey(DateTime.now());
@@ -136,6 +217,7 @@ class _JobListScreenState extends ConsumerState<JobListScreen> {
   void _resetFilters() => setState(() {
         _search.clear();
         _dayFilter = 'all';
+        _status = null;
       });
 
   @override
@@ -145,6 +227,10 @@ class _JobListScreenState extends ConsumerState<JobListScreen> {
     final isAdmin = role == UserRole.admin;
     final jobsAsync = ref.watch(jobsForCurrentUserProvider);
     final pickedDate = _dayFilter.contains('-') ? _dayFilter : '';
+    // Jumlah per status dihitung per order (sama dengan lencana "N job"), dari job aktif saja.
+    final activeGroups = groupJobsByOrder([for (final j in jobsAsync.value ?? const <TechnicianJob>[]) if (j.status.isActive) j]);
+    int countOf(JobStatus? s) => s == null ? activeGroups.length : activeGroups.where((g) => g.any((j) => j.status == s)).length;
+    final hasJobs = jobsAsync.hasValue;
 
     return Scaffold(
       appBar: AppBar(
@@ -187,6 +273,15 @@ class _JobListScreenState extends ConsumerState<JobListScreen> {
                     onTap: () => setState(() => _showDone = true),
                   ),
                 ],
+              ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: _StatusTabs(
+                selected: _status,
+                counts: hasJobs ? {for (final s in _statusTabs) s.$1: countOf(s.$1)} : const {},
+                onSelect: (s) => setState(() => _status = s),
               ),
             ),
           Padding(
@@ -258,7 +353,8 @@ class _JobListScreenState extends ConsumerState<JobListScreen> {
                 var rows = groupJobsByOrder(jobs)
                     .where((row) =>
                         (term.isEmpty || rowSearchText(row, includeTechnician: isAdmin).contains(term)) &&
-                        row.any((j) => matchesDay(j, _dayFilter, _todayKey)))
+                        row.any((j) => matchesDay(j, _dayFilter, _todayKey)) &&
+                        (_status == null || row.any((j) => j.status == _status)))
                     .toList();
 
                 // Jarak dihitung untuk job pada daftar Aktif/Selesai yang sedang dibuka (bukan hanya yang lolos
@@ -282,7 +378,7 @@ class _JobListScreenState extends ConsumerState<JobListScreen> {
                 if (rows.isEmpty) {
                   return _NoMatch(onReset: _resetFilters);
                 }
-                final filtersActive = term.isNotEmpty || _dayFilter != 'all';
+                final filtersActive = term.isNotEmpty || _dayFilter != 'all' || _status != null;
                 return ListView.separated(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                   itemCount: rows.length + 1 + (header == null ? 0 : 1),

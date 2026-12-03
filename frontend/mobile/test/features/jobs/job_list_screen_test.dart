@@ -202,6 +202,53 @@ void main() {
     expect(find.byKey(const Key('job-print-list')), findsOneWidget);
   });
 
+  testWidgets('teknisi: filter Ditugaskan / Menunggu Review dengan jumlah, Reset mengembalikan semua', (tester) async {
+    await tester.pumpWidget(_wrap(
+      user: teknisi,
+      jobs: [
+        _job(id: 'j1', status: JobStatus.assigned, member: 'Andi', orderId: 'o1'),
+        _job(id: 'j2', status: JobStatus.assigned, member: 'Beni', orderId: 'o2'),
+        _job(id: 'j3', status: JobStatus.menungguReview, member: 'Cici', orderId: 'o3'),
+        _job(id: 'j4', status: JobStatus.sedangDikerjakan, member: 'Dedi', orderId: 'o4'),
+        _job(id: 'j5', status: JobStatus.selesai, member: 'Eka', orderId: 'o5'),
+      ],
+    ));
+    await tester.pumpAndSettle();
+
+    String count(String key) =>
+        tester.widget<Text>(find.descendant(of: find.byKey(Key(key)), matching: find.byType(Text)).first).data!;
+    expect(count('job-status-semua'), '4'); // selesai tidak dihitung
+    expect(count('job-status-assigned'), '2');
+    expect(count('job-status-menunggu_review'), '1');
+    expect(find.text('4 job'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('job-status-assigned')));
+    await tester.pumpAndSettle();
+    expect(find.text('Andi'), findsOneWidget);
+    expect(find.text('Beni'), findsOneWidget);
+    expect(find.text('Cici'), findsNothing);
+    expect(find.text('Dedi'), findsNothing);
+    expect(find.text('2 job'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('job-status-menunggu_review')));
+    await tester.pumpAndSettle();
+    expect(find.text('Cici'), findsOneWidget);
+    expect(find.text('Andi'), findsNothing);
+
+    // Reset (muncul karena filter aktif) menghapus filter status juga.
+    await tester.tap(find.byKey(const Key('job-reset')));
+    await tester.pumpAndSettle();
+    expect(find.text('4 job'), findsOneWidget);
+    expect(find.text('Andi'), findsOneWidget);
+    expect(find.byKey(const Key('job-reset')), findsNothing);
+  });
+
+  testWidgets('admin tidak punya chip filter status teknisi', (tester) async {
+    await tester.pumpWidget(_wrap(user: admin, jobs: [_job(id: 'j1', status: JobStatus.assigned)]));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('job-status-assigned')), findsNothing);
+  });
+
   testWidgets('empty state saat tak ada job aktif', (tester) async {
     await tester.pumpWidget(_wrap(user: teknisi, jobs: const []));
     await tester.pumpAndSettle();
