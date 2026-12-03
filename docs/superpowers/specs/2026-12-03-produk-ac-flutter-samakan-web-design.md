@@ -227,7 +227,7 @@ Langkah 2 mengganti tujuan "Ketuk kartu" menjadi halaman detail baru, Langkah 3 
 
 ## 7. Di luar cakupan
 
-Dialog dan form Tambah/Edit Flutter (Langkah 3), halaman detail Flutter (Langkah 2), menu Stok, hak akses Sparepart dan halaman
+Dialog dan form Tambah/Edit Flutter (Langkah 3), halaman detail Flutter (Langkah 2, lihat bagian 9), menu Stok, hak akses Sparepart dan halaman
 lain, akses menu per role, daftar Sparepart/Jasa/Paket, dan perbaikan web selain yang disebut di bagian 4 dan 5.
 
 Catatan untuk langkah berikutnya: karena gudang sama dengan admin, halaman detail (Langkah 2) dan form (Langkah 3) di Flutter
@@ -244,3 +244,100 @@ juga satu jalur untuk dua role, tanpa layar gudang khusus untuk Produk AC.
   berkas yang disebut di bagian 6.4, supaya mudah digabung. Tidak ada push tanpa persetujuan Dennis.
 - Langkah 0b mengubah backend yang dipakai VPS: setelah di-push ke `production` ia ikut naik pada deploy berikutnya
   (`deploy-vps.sh production`). Tidak ada migrasi baru.
+
+## 9. Langkah 2: halaman detail Produk AC di Flutter (disetujui Dennis, 2026-12-03)
+
+Acuan: `Nest/epos-frontend-web/src/app/(dashboard)/master/produk/[id]/product-detail-client.tsx`, dialog modal
+`stock/modal/cost-dialog.tsx`, dan cetak label `stock/batches/[itemCostId]/print-labels/`. Keputusan Dennis: form Barang
+Masuk dibuka dari tombol (bukan di bawah daftar seperti web), modal diubah lewat lembar kecil di tempat (Flutter tidak
+punya halaman Modal Barang), label disamakan dengan web tetapi tulisan INDOOR/OUTDOOR tetap dicetak, dan menu Stok ikut
+diarahkan ke detail baru.
+
+### 9.1 Arsitektur dan data
+
+- Layar baru `ProductDetailScreen` di rute `/products/:id` (gudang sudah diizinkan lewat prefiks `/products`). Berdiri
+  sendiri, tidak memperluas `StockDetailScreen` (dipakai bersama Sparepart dan bercabang per peran). Satu jalur untuk admin
+  dan gudang; peran lain tidak bisa membuka `/products`.
+- Data sama dengan web, backend TIDAK berubah: `GET /products/:id` (termasuk `pairedProduct`, `pairedWithMe`),
+  `GET /products/<id Outdoor>` untuk stok Outdoor paket, `GET /products/:id/batches?includePair=1`,
+  `GET /products/:id/units?includePair=1&status=...`, `POST /stock/in`, `PUT /stock/batches/:id/cost`,
+  `GET /stock/batches/:id/units`.
+
+### 9.2 Isi layar (dari atas)
+
+- Judul: nama produk; paket = "Indoor + Outdoor" (nama keduanya).
+- Kepala: paket = badge "Indoor: N unit", "Outdoor: N unit", "Harga Paket (Split): Rp ..."; Outdoor milik paket = badge
+  stok + "Harga satuan: diisi kasir saat dijual"; produk biasa = badge stok ("N unit" / "Belum ada stok"), Harga Jual, dan
+  badge Indoor/Outdoor bila ada. Di bawahnya merek, lalu kalimat paket dengan tautan ke Outdoor-nya, atau (Outdoor milik
+  paket) kalimat "Unit ini Outdoor dari paket ..." dengan tautan ke Indoor-nya.
+- Pilihan Per Batch / Per Unit.
+  - Per Batch: satu kartu per barang masuk (`pairGroupId` sama = satu kartu; aturan `groupBatches` web). Kartu: tanggal
+    dan supplier, modal (`formatModal`: "Belum diisi" bila null; "per paket" untuk kelompok paket; "-" untuk kelompok paket
+    tanpa batch Indoor), tautan "Isi modal"/"Ubah modal" (tidak ada di Outdoor milik paket dan di kelompok paket tanpa
+    Indoor, sama dengan web), lalu satu baris per batch: badge Indoor/Outdoor/Unit, nama unit, stok, tombol "Label".
+    Kosong: "Belum ada batch aktif - produk ini belum punya stok."
+  - Per Unit: cari kode unit atau supplier, saring status (bawaan "Di gudang"; Dipesan invoice, Sudah keluar, Semua
+    status), saring jenis (Indoor + Outdoor / Indoor saja / Outdoor saja, hanya untuk paket dan Outdoor milik paket), 25
+    unit per halaman. Baris: kode unit, unit (bila paket), supplier, tanggal masuk, badge status, tombol "Cetak". Gambar QR
+    kecil web tidak ditampilkan (app belum punya pustaka QR untuk layar; QR tetap ada di label).
+- Tombol tetap di bawah: "Barang Masuk Paket" (paket) atau "Tambah Batch Baru" (biasa); Outdoor milik paket diganti
+  "Restock lewat halaman paket" yang membuka detail Indoor-nya.
+- Keadaan memuat, galat (dengan coba lagi), dan kosong ada untuk produk, batch, dan unit.
+
+### 9.3 Layar Barang Masuk
+
+- Isian sama dengan web: Supplier, Modal ("Modal Paket (Indoor + Outdoor)" untuk paket; boleh kosong atau 0 dengan
+  keterangan web, aturan 5.5), Qty Masuk (biasa, minimal 1) atau Jumlah Indoor + Jumlah Outdoor (paket, masing-masing
+  boleh 0, minimal salah satu; Indoor 0 = Outdoor susulan), Catatan.
+- Kiriman `POST /stock/in` persis web: `kind: product`, `refId`, `qty`, `buyPrice` hanya bila diisi, `supplierName`,
+  `note`, dan untuk paket `pairMode: lengkap`, `outdoorRefId`, `outdoorQty`.
+- `confirm_required`: dialog "Harga jual di bawah/pas modal" (Harga Modal, Harga Jual, Harga Efektif, Rugi per Unit;
+  Batal / Tetap Simpan dengan `confirmOverride: true`).
+- Sesudah tersimpan: ringkasan dengan tombol Cetak Label untuk batch Indoor/unit (`batchId`) dan Outdoor
+  (`outdoorBatchId`), lalu Selesai kembali ke detail; detail, daftar Produk AC, dan ringkasan stok dimuat ulang.
+
+### 9.4 Lembar Ubah modal
+
+- Lembar bawah seperti `cost-dialog.tsx`: judul "Isi harga modal"/"Ubah harga modal", nama produk, Harga modal (rupiah
+  bulat), keterangan "Harga jual: Rp ..." (paket = harga paket), Pemasok (opsional), Batal / Simpan.
+- Langkah konfirmasi: harga lama diganti = "Harga lama / Harga baru, Laporan penjualan lama ikut berubah." (Kembali / Ya,
+  Ubah); server menjawab `confirm_required` = "Modal ini tidak di bawah harga jual ... Tetap simpan?" (Kembali / Tetap
+  Simpan).
+- `PUT /stock/batches/<id>/cost` dengan `buyPrice`, `supplierName` bila diisi. Kelompok paket: id batch Indoor (modal paket
+  tercatat di situ, batch Outdoor Rp 0). Berhasil: pesan "Modal tersimpan." (ditambah nomor invoice yang diperbarui bila
+  ada), lembar tertutup, batch dimuat ulang.
+
+### 9.5 Label QR
+
+- Layar pilih unit: `GET /stock/batches/:id/units`, semua tercentang, kecuali dibuka dari tombol Cetak satu unit (hanya unit
+  itu). "Pilih unit yang dicetak (n dari m)", Pilih semua, Kosongkan; tombol "Cetak N Label" mati bila 0. Batch tanpa
+  unit: "Batch ini tidak punya unit untuk dicetak labelnya."
+- PDF baru 70 x 50 mm (margin 3 mm), satu label per halaman: QR dan kode unit seperti web, ditambah tulisan INDOOR/OUTDOOR
+  di atas QR bila unit punya peran (keputusan Dennis: dipertahankan dari label Flutter lama supaya tidak tertukar saat
+  menempel). Nama produk tidak dicetak. Label A6 lama (`buildStockLabelsPdf`) diganti untuk Produk AC.
+
+### 9.6 Navigasi
+
+- Daftar Produk AC: ketuk kartu dan menu "Lihat batch & tambah stok" membuka `/products/:id`; "Lihat batch" di blok Outdoor
+  membuka `/products/<id Outdoor>`.
+- Menu Stok: baris Produk AC membuka `/products/:id` (sparepart tetap ke `/stok/detail`).
+- Terima Barang: memilih Produk AC membuka `/products/:id`; sparepart tidak berubah.
+- Semua dengan `push`, jadi Kembali pulang ke asalnya. `StockDetailScreen`, `ReceiveScreen`, `GudangStockInScreen` tetap
+  ada untuk sparepart; bagian khusus produk di dalamnya tidak dihapus di langkah ini.
+
+### 9.7 Berkas
+
+- Baru di `lib/features/master/product/detail/`: `product_detail_screen.dart` (layar), `product_detail_data.dart` (model
+  batch/unit, `groupBatches`, provider), `product_stock_in_screen.dart`, `cost_sheet.dart`, `label_pick_screen.dart`;
+  `lib/features/stock/stock_label_pdf.dart` diubah ke 70 x 50 mm.
+- Ubah: `app_router.dart` (rute `:id`), `product_list_screen.dart`, `product_card.dart`, `stok_screen.dart`,
+  `receive_screen.dart` (arah navigasi).
+
+### 9.8 Pembuktian
+
+- Tes widget: kepala tiga jenis produk; kelompok batch paket dan aturan tautan modal; Per Unit (cari, status, jenis,
+  halaman); Barang Masuk (modal kosong tidak dikirim, 0 dikirim 0, terisi; Outdoor susulan; validasi jumlah; dialog
+  konfirmasi); lembar modal (dua konfirmasi, id batch Indoor untuk paket); pilih unit dan PDF 70 x 50; tiga pintu masuk
+  navigasi; admin dan gudang melihat hal yang sama.
+- Golden layar 390 px (paket, biasa, Outdoor milik paket, Per Unit, Barang Masuk, lembar modal) diperiksa Dennis.
+- `flutter analyze` tanpa warning/error baru; seluruh `flutter test` lulus. Tanpa rilis APK.
