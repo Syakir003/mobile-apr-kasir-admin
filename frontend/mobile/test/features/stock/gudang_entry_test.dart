@@ -30,16 +30,29 @@ Future<void> _pump(WidgetTester tester, UserRole role, Widget screen) async {
 }
 
 void main() {
-  testWidgets('gudang: tombol utama Stok = Terima Barang, keluar/koreksi tetap ada', (tester) async {
+  // Form Mutasi Stok ditutup sementara (_mutasiStokDibuka = false di stok_screen.dart): tombol masuknya tidak tampil
+  // untuk siapa pun, tetapi Terima Barang, Opname, dan tab Mutasi (riwayat) tetap ada.
+  testWidgets('gudang: tombol utama Stok = Terima Barang, tombol keluar/koreksi (form Mutasi Stok) tertutup', (tester) async {
     await _pump(tester, UserRole.gudang, const StokScreen());
     expect(find.widgetWithText(FloatingActionButton, 'Terima Barang'), findsOneWidget);
-    expect(find.byKey(const Key('stok-adjust-action')), findsOneWidget);
+    expect(find.byKey(const Key('stok-adjust-action')), findsNothing);
+    expect(find.byKey(const Key('stok-opname')), findsOneWidget);
   });
 
-  testWidgets('admin: tombol utama tetap Mutasi Stok, Terima Barang tersedia', (tester) async {
+  testWidgets('admin: tombol Mutasi Stok tertutup, Terima Barang (ikon) dan Opname tersedia', (tester) async {
     await _pump(tester, UserRole.admin, const StokScreen());
-    expect(find.widgetWithText(FloatingActionButton, 'Mutasi Stok'), findsOneWidget);
+    expect(find.byKey(const Key('stok-adjust-fab')), findsNothing);
+    expect(find.byType(FloatingActionButton), findsNothing);
     expect(find.byKey(const Key('stok-receive-action')), findsOneWidget);
+    expect(find.byKey(const Key('stok-opname')), findsOneWidget);
+  });
+
+  testWidgets('tab Mutasi (riwayat stok) tetap ada di halaman Stok', (tester) async {
+    await _pump(tester, UserRole.admin, const StokScreen());
+    expect(find.text('Mutasi'), findsOneWidget);
+    await tester.tap(find.text('Mutasi'));
+    await tester.pumpAndSettle();
+    expect(find.text('Belum ada mutasi stok.'), findsOneWidget);
   });
 
   testWidgets('gudang: layar mutasi tanpa arah Masuk dan tanpa kolom harga', (tester) async {

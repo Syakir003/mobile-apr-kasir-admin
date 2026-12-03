@@ -10,6 +10,11 @@ import 'stock_providers.dart';
 import '../../core/widgets/app_skeleton.dart';
 import '../../core/widgets/empty_state.dart';
 
+/// Form Mutasi Stok (`/stok/adjust`) DITUTUP sementara (keputusan Dennis, 2026-12-03) supaya halaman Stok sama dengan
+/// web, yang tidak punya form itu (web memakai Opname untuk mengurangi stok dan Barang Masuk di detail barang).
+/// Layar `StockAdjustScreen`, rutenya, dan tesnya tidak dihapus: ubah ke `true` untuk membuka tombol masuknya lagi.
+const _mutasiStokDibuka = false;
+
 const _reasonLabel = {
   'penjualan': 'Penjualan',
   'koreksi': 'Koreksi',
@@ -39,14 +44,14 @@ class _StokScreenState extends ConsumerState<StokScreen> {
       appBar: AppBar(
         title: const Text('Stok & Mutasi'),
         actions: [
-          if (gudang)
+          if (gudang && _mutasiStokDibuka)
             IconButton(
               key: const Key('stok-adjust-action'),
               icon: const Icon(Icons.remove_circle_outline),
               tooltip: 'Keluar / koreksi stok',
               onPressed: () => context.go('/stok/adjust'),
-            )
-          else
+            ),
+          if (!gudang)
             IconButton(
               key: const Key('stok-receive-action'),
               icon: const Icon(Icons.move_to_inbox_outlined),
@@ -66,12 +71,16 @@ class _StokScreenState extends ConsumerState<StokScreen> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        key: const Key('stok-adjust-fab'),
-        onPressed: () => context.go(gudang ? '/stok/terima' : '/stok/adjust'),
-        icon: const Icon(Icons.add),
-        label: Text(gudang ? 'Terima Barang' : 'Mutasi Stok'),
-      ),
+      // Gudang: Terima Barang. Admin: tombol Mutasi Stok hanya bila form itu dibuka (lihat _mutasiStokDibuka);
+      // Terima Barang admin ada di ikon app bar.
+      floatingActionButton: gudang || _mutasiStokDibuka
+          ? FloatingActionButton.extended(
+              key: const Key('stok-adjust-fab'),
+              onPressed: () => context.go(gudang ? '/stok/terima' : '/stok/adjust'),
+              icon: const Icon(Icons.add),
+              label: Text(gudang ? 'Terima Barang' : 'Mutasi Stok'),
+            )
+          : null,
       body: Column(
         children: [
           Padding(
