@@ -276,6 +276,11 @@ void main() {
   });
 
   testWidgets('gudang mengetuk produk di daftar: membuka detail', (tester) async {
+    // Daftar baru dimulai dengan judul, kontrol, dan panduan, jadi layar dibuat cukup tinggi agar kartu produk
+    // sudah dibangun (ListView membangun anaknya secara malas).
+    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     Object? opened;
     final router = GoRouter(routes: [
       GoRoute(path: '/', builder: (_, __) => const ProductListScreen()),

@@ -390,10 +390,12 @@ void main() {
     String? redirect(String loc) => computeRedirect(
         user: gudang, role: UserRole.gudang, loading: false, location: loc);
 
-    test('boleh buka dashboard, daftar produk/sparepart, stok, profil', () {
+    test('boleh buka dashboard, Produk AC (daftar, tambah, ubah), daftar sparepart, stok, profil', () {
       for (final loc in [
         '/',
         '/products',
+        '/products/new',
+        '/products/p1/edit',
         '/spareparts',
         '/stok',
         '/stok/adjust',
@@ -429,7 +431,6 @@ void main() {
 
     test('tidak boleh ubah master, POS, order, job, laporan, akun', () {
       for (final loc in [
-        '/products/p1/edit',
         '/spareparts/s1/edit',
         '/pos',
         '/transactions',

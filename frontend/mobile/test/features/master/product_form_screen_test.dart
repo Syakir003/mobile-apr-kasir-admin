@@ -133,15 +133,31 @@ void main() {
     expect(find.text('list'), findsOneWidget);
   });
 
-  testWidgets('stok awal diisi tapi harga modal kosong: ditolak',
+  testWidgets('stok awal tanpa harga modal: boleh, barang masuk dikirim tanpa buyPrice (modal belum diisi)',
       (tester) async {
-    final repo = await _pump(tester);
+    final stockIns = <Map<String, dynamic>>[];
+    final repo = await _pump(tester, stockIns: stockIns);
     await _fillRequired(tester);
     await _type(tester, 'stock', '2');
     await _submit(tester);
 
-    expect(repo.created, isEmpty);
-    expect(find.text('Wajib diisi'), findsOneWidget);
+    expect(repo.created, hasLength(1));
+    expect(stockIns.single.containsKey('buyPrice'), isFalse);
+    expect(stockIns.single['qty'], 2);
+    expect(find.text('Wajib diisi'), findsNothing);
+  });
+
+  testWidgets('harga modal 0: boleh, dikirim sebagai 0 (memang tanpa modal), bukan dianggap kosong',
+      (tester) async {
+    final stockIns = <Map<String, dynamic>>[];
+    final repo = await _pump(tester, stockIns: stockIns);
+    await _fillRequired(tester);
+    await _type(tester, 'stock', '2');
+    await _type(tester, 'buyPrice', '0');
+    await _submit(tester);
+
+    expect(repo.created, hasLength(1));
+    expect(stockIns.single['buyPrice'], 0);
   });
 
   testWidgets('modal tidak di bawah harga jual: Batal tidak menyimpan apa pun',

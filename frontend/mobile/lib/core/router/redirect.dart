@@ -38,11 +38,11 @@ const _kasirAdminPrefixes = [
   '/pengingat',
 ];
 
-/// Gudang (staf stok) hanya boleh melihat daftar Produk & Sparepart (tanpa
-/// tambah/ubah — admin-only di backend), Stok & mutasinya, notifikasi, profil.
-/// Daftar putih, bukan daftar tolak, supaya layar baru tidak otomatis terbuka.
-const _gudangExact = ['/', '/products', '/products/new', '/spareparts', '/spareparts/new', '/notifications', '/profile'];
-const _gudangPrefixes = ['/stok', '/keluar-gudang'];
+/// Gudang (staf stok): Produk AC penuh (daftar, tambah, ubah; sama dengan admin di Produk AC, keputusan
+/// 2026-12-03), daftar Sparepart dan tambah sparepart (ubah sparepart admin saja), Stok & mutasinya, notifikasi,
+/// profil. Daftar putih, bukan daftar tolak, supaya layar baru tidak otomatis terbuka.
+const _gudangExact = ['/', '/spareparts', '/spareparts/new', '/notifications', '/profile'];
+const _gudangPrefixes = ['/products', '/stok', '/keluar-gudang'];
 
 /// Keluar Gudang (scan) — admin & gudang saja, sama seperti backend
 /// `/kasir-scan`. Kasir cukup checkout; teknisi tidak ada urusan di sini.

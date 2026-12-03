@@ -10,8 +10,6 @@ import '../../stock/stock_providers.dart';
 import '../master_providers.dart';
 import '../../../core/utils/error_message.dart';
 import '../../../core/widgets/pk_check.dart';
-import '../../../core/router/app_router.dart' show currentUserProvider;
-import '../../../data/models/app_user.dart';
 
 class ProductFormScreen extends ConsumerStatefulWidget {
   const ProductFormScreen({super.key, this.initial});
@@ -41,9 +39,6 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   bool _busy = false;
 
   bool get _isEdit => widget.initial != null;
-
-  /// Gudang: harga jual saja; harga modal & status aktif urusan admin.
-  bool get _isGudang => ref.read(currentUserProvider).valueOrNull?.role == UserRole.gudang;
 
   @override
   void initState() {
@@ -105,7 +100,8 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     final initialQty = _isEdit ? 0 : int.tryParse(_stock.text.trim()) ?? 0;
     final buyPrice = parseRupiahInput(_buyPrice.text);
     // Ditanyakan sebelum apa pun tersimpan, supaya Batal benar-benar batal.
-    if (!_isGudang && initialQty > 0 && buyPrice >= parseRupiahInput(_sellPrice.text)) {
+    final buyPriceFilled = _buyPrice.text.trim().isNotEmpty;
+    if (initialQty > 0 && buyPriceFilled && buyPrice >= parseRupiahInput(_sellPrice.text)) {
       if (!await _confirmBelowCost() || !mounted) return;
     }
     setState(() => _busy = true);
@@ -135,9 +131,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     final stockIn = ref.read(stockInCallerProvider);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      var message = _isGudang
-          ? 'Tersimpan, menunggu harga dari admin.'
-          : 'Produk tersimpan.';
+      var message = 'Produk tersimpan.';
       var failed = false;
       if (_isEdit) {
         await repo.update(widget.initial!.id, product);
@@ -147,7 +141,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
         // pengguna di form, karena menekan Simpan lagi membuat produk kedua.
         try {
           // POST /products tidak menerima kolom ini, PATCH menerimanya.
-          if (!_isGudang && (warrantyText.isNotEmpty || descText.isNotEmpty || !_active)) {
+          if (warrantyText.isNotEmpty || descText.isNotEmpty || !_active) {
             await repo.update(id, product);
           }
           if (initialQty > 0) {
@@ -155,7 +149,8 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
               'kind': 'product',
               'refId': id,
               'qty': initialQty,
-              if (!_isGudang) 'buyPrice': buyPrice,
+              // Kosong tidak dikirim (modal belum diisi, dilengkapi di Modal Barang); 0 dikirim sebagai 0.
+              if (buyPriceFilled) 'buyPrice': buyPrice,
               'note': 'Stok awal',
               'confirmOverride': true,
             });
@@ -207,8 +202,6 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Ikut dibangun ulang saat peran selesai dimuat (lihat _isGudang).
-    ref.watch(currentUserProvider);
     return AppFormScaffold(
       title: _isEdit ? 'Edit Produk' : 'Tambah Produk',
       formKey: _formKey,
@@ -356,17 +349,14 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
         AppFormCard(
           title: 'Harga & Stok',
           children: [
-            if (_isGudang)
-              const Text('Harga diisi admin. Barang belum bisa dijual sampai admin mengisinya.')
-            else
-              AppMoneyField(
-                key: const Key('sellPrice'),
-                label: 'Harga Jual',
-                required: true,
-                controller: _sellPrice,
-                enabled: !_busy,
-                validator: rupiahRequiredValidator,
-              ),
+            AppMoneyField(
+              key: const Key('sellPrice'),
+              label: 'Harga Jual',
+              required: true,
+              controller: _sellPrice,
+              enabled: !_busy,
+              validator: rupiahRequiredValidator,
+            ),
             const SizedBox(height: kFieldGap),
             if (_isEdit)
               const Text('Stok dan harga modal diatur lewat Stok Masuk.')
@@ -385,26 +375,19 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                       validator: (v) => _intValidator(v, required: false),
                     ),
                   ),
-                  if (!_isGudang) ...[
                   const SizedBox(width: 16),
                   Expanded(
                     child: AppMoneyField(
                       key: const Key('buyPrice'),
                       label: 'Harga Modal',
-                      helper: 'Wajib bila ada stok awal',
+                      helper: 'Boleh kosong atau 0. Kosong = modal diisi nanti di Modal Barang.',
                       controller: _buyPrice,
                       enabled: !_busy,
-                      validator: (v) =>
-                          (int.tryParse(_stock.text.trim()) ?? 0) > 0
-                              ? rupiahRequiredValidator(v)
-                              : null,
                     ),
                   ),
-                  ],
                 ],
               ),
             const SizedBox(height: kFieldGap),
-            if (!_isGudang)
             AppSwitchTile(
               key: const Key('active'),
               title: 'Produk Aktif',
