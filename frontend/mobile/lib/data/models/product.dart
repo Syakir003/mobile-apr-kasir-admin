@@ -32,6 +32,14 @@ class Product {
     required this.category,
     this.active = true,
     this.pendingPrice = false,
+    this.sku,
+    this.model,
+    this.acRole,
+    this.pairedProductId,
+    this.pairedProductName,
+    this.priceInstaller,
+    this.priceReseller,
+    this.priceSingle,
   });
 
   final String id;
@@ -53,6 +61,22 @@ class Product {
 
   /// Didaftarkan gudang tanpa harga. Outdoor paket memang Rp0, bukan termasuk.
   final bool pendingPrice;
+
+  /// Kode pendek "PRD-0001" yang dibuat server (tidak ikut dikirim saat simpan).
+  final String? sku;
+  final String? model;
+
+  /// 'indoor' atau 'outdoor'; null bila bukan bagian paket Split.
+  final String? acRole;
+
+  /// Indoor yang berpasangan menunjuk Outdoor-nya (relasi searah). Null bila bukan paket.
+  final String? pairedProductId;
+  final String? pairedProductName;
+
+  /// Harga per tipe pembeli dan harga unit satuan dari paket. Null = belum diisi.
+  final int? priceInstaller;
+  final int? priceReseller;
+  final int? priceSingle;
 
   factory Product.fromMap(String id, Map<String, dynamic> data) {
     return Product(
@@ -77,6 +101,17 @@ class Product {
           data['active'] == false &&
           !((numFromNest(data['sell_price']) ?? 0) > 0) &&
           data['ac_role'] != 'outdoor',
+      sku: data['sku'] as String?,
+      model: data['model'] as String?,
+      acRole: data['ac_role'] as String?,
+      pairedProductId: data['paired_product_id'] as String?,
+      pairedProductName: switch (data['paired_product']) {
+        Map m => m['name'] as String?,
+        _ => null,
+      },
+      priceInstaller: numFromNest(data['price_installer'])?.toInt(),
+      priceReseller: numFromNest(data['price_reseller'])?.toInt(),
+      priceSingle: numFromNest(data['price_single'])?.toInt(),
     );
   }
 
@@ -119,6 +154,15 @@ class Product {
     String? description,
     String? category,
     bool? active,
+    bool? pendingPrice,
+    String? sku,
+    String? model,
+    String? acRole,
+    String? pairedProductId,
+    String? pairedProductName,
+    int? priceInstaller,
+    int? priceReseller,
+    int? priceSingle,
   }) {
     return Product(
       id: id ?? this.id,
@@ -137,6 +181,15 @@ class Product {
       description: description ?? this.description,
       category: category ?? this.category,
       active: active ?? this.active,
+      pendingPrice: pendingPrice ?? this.pendingPrice,
+      sku: sku ?? this.sku,
+      model: model ?? this.model,
+      acRole: acRole ?? this.acRole,
+      pairedProductId: pairedProductId ?? this.pairedProductId,
+      pairedProductName: pairedProductName ?? this.pairedProductName,
+      priceInstaller: priceInstaller ?? this.priceInstaller,
+      priceReseller: priceReseller ?? this.priceReseller,
+      priceSingle: priceSingle ?? this.priceSingle,
     );
   }
 }
