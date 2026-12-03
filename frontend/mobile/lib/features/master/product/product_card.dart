@@ -6,9 +6,10 @@ import '../../../core/widgets/status_badge.dart';
 import '../../../data/models/product.dart';
 import 'product_filters.dart';
 
-/// Satu produk di daftar Produk AC, bentuknya sama dengan kartu tabel web di lebar HP: baris label dan nilai
-/// (SKU, Nama, Merek / Tipe, Stok, Harga Jual, Status), lalu baris aksi. Bila produk berpasangan, nama diikuti
-/// "Outdoor: ..." yang membuka blok Outdoor di bawah kartu.
+/// Satu produk di daftar Produk AC, bentuk ringkas (keputusan Dennis 2026-12-03, "usulan A"): isinya sama dengan kartu
+/// tabel web (SKU, nama, merek/tipe, stok, harga jual + tarif, status, pasangan Outdoor, aksi), tetapi dibungkus
+/// lebih rapat: nama + status + menu titik tiga, baris SKU/merek/tipe, harga dan stok sebaris, tarif, lalu strip
+/// "Outdoor: ..." di dasar kartu yang membuka blok Outdoor. Edit dan Nonaktifkan ada di menu titik tiga.
 ///
 /// Admin dan gudang memakai kartu yang sama (keputusan 2026-12-03: gudang sama dengan admin di Produk AC).
 class ProductCard extends StatelessWidget {
@@ -28,7 +29,7 @@ class ProductCard extends StatelessWidget {
   /// Blok Outdoor sedang terbuka.
   final bool expanded;
 
-  /// Tombol Edit dan Nonaktifkan/Aktifkan tampil (admin dan gudang).
+  /// Edit dan Nonaktifkan/Aktifkan tersedia (admin dan gudang).
   final bool canManage;
 
   final VoidCallback onToggleOutdoor;
@@ -42,144 +43,184 @@ class ProductCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final paired = _p.pairedProductName != null;
     return Column(
       children: [
         Container(
-          margin: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+          margin: const EdgeInsets.only(bottom: 8),
           decoration: BoxDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.circular(AppRadius.md),
+            borderRadius: BorderRadius.circular(AppRadius.lg),
             border: Border.all(color: AppColors.hairline),
+            boxShadow: AppShadows.metric,
           ),
           clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            key: Key('produk-card-${_p.id}'),
-            onTap: () => onOpen(_p),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-              child: Column(
-                children: [
-                  _Line(
-                    label: 'SKU',
-                    value: Text(
-                      _p.sku?.isNotEmpty == true ? _p.sku! : '-',
-                      style: const TextStyle(fontFamily: AppFonts.mono, fontSize: 12, color: AppColors.textMuted),
+          child: Material(
+            color: Colors.white,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                InkWell(
+                  key: Key('produk-card-${_p.id}'),
+                  onTap: () => onOpen(_p),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 4, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  _p.name,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontFamily: AppFonts.display,
+                                    fontSize: 15,
+                                    height: 1.28,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textInk,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Padding(padding: const EdgeInsets.only(top: 3), child: _status()),
+                            IconButton(
+                              key: Key('produk-menu-${_p.id}'),
+                              tooltip: 'Aksi produk',
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.more_vert, size: 20, color: AppColors.textMuted),
+                              onPressed: () => _showMenu(context),
+                            ),
+                          ],
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.only(right: 10),
+                          child: _meta(),
+                        ),
+                        const SizedBox(height: 8),
+                        Padding(
+                          padding: const EdgeInsets.only(right: 10),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  formatRupiah(_p.sellPrice),
+                                  style: const TextStyle(
+                                    fontFamily: AppFonts.mono,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textInk,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              _stock(),
+                            ],
+                          ),
+                        ),
+                        ..._tarif(),
+                      ],
                     ),
                   ),
-                  _Line(label: 'Nama', value: _name()),
-                  _Line(label: 'Merek / Tipe', value: _plain(_brandType())),
-                  _Line(label: 'Stok', value: _stock()),
-                  _Line(label: 'Harga Jual', value: _price()),
-                  _Line(label: 'Status', value: _status()),
-                  _actions(),
-                ],
-              ),
+                ),
+                if (paired) _pairStrip(),
+              ],
             ),
           ),
         ),
-        if (expanded && _p.pairedProductName != null) _OutdoorBlock(
-          row: row,
-          canManage: canManage,
-          onOpen: onOpen,
-          onEdit: onEdit,
-          onToggleActive: onToggleActive,
-        ),
+        if (expanded && paired)
+          _OutdoorBlock(
+            row: row,
+            canManage: canManage,
+            onOpen: onOpen,
+            onEdit: onEdit,
+            onToggleActive: onToggleActive,
+          ),
       ],
     );
   }
 
-  String _brandType() {
-    final parts = [_p.brand, _p.type].where((e) => e.trim().isNotEmpty);
-    return parts.isEmpty ? '-' : parts.join(' • ');
-  }
-
-  Widget _plain(String text) => Text(
-        text,
-        textAlign: TextAlign.end,
-        style: const TextStyle(fontSize: 14, color: AppColors.textMuted),
-      );
-
-  Widget _name() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Text(
-          _p.name,
-          textAlign: TextAlign.end,
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textInk),
-        ),
-        if (_p.pairedProductName != null)
-          InkWell(
-            key: Key('produk-outdoor-toggle-${_p.id}'),
-            onTap: onToggleOutdoor,
-            borderRadius: BorderRadius.circular(AppRadius.sm),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(expanded ? Icons.expand_less : Icons.expand_more, size: 16, color: AppColors.tealDeep),
-                  const SizedBox(width: 4),
-                  Flexible(
-                    child: Text(
-                      'Outdoor: ${_p.pairedProductName}',
-                      textAlign: TextAlign.end,
-                      style: const TextStyle(fontSize: 12, color: AppColors.tealDeep),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-      ],
+  /// "SKU • merek • tipe", hanya bagian yang ada; semuanya kosong tampil "-".
+  Widget _meta() {
+    final sku = _p.sku?.trim() ?? '';
+    final rest = [_p.brand, _p.type].where((e) => e.trim().isNotEmpty).toList();
+    const muted = TextStyle(fontSize: 12, height: 1.35, color: AppColors.textMuted);
+    if (sku.isEmpty && rest.isEmpty) return const Text('-', style: muted);
+    return Text.rich(
+      TextSpan(
+        style: muted,
+        children: [
+          if (sku.isNotEmpty)
+            TextSpan(text: sku, style: const TextStyle(fontFamily: AppFonts.mono, fontSize: 11)),
+          if (sku.isNotEmpty && rest.isNotEmpty) const TextSpan(text: ' • '),
+          if (rest.isNotEmpty) TextSpan(text: rest.join(' • ')),
+        ],
+      ),
     );
   }
 
   Widget _stock() {
     final outdoor = row.outdoor;
+    final String text;
+    final bool empty;
     if (_p.pairedProductName != null && outdoor != null) {
-      return Text(
-        'Indoor ${_p.stock} • Outdoor ${outdoor.stock}',
-        textAlign: TextAlign.end,
-        style: const TextStyle(fontSize: 14, color: AppColors.textInk),
-      );
+      text = 'Indoor ${_p.stock} • Outdoor ${outdoor.stock}';
+      empty = _p.stock + outdoor.stock == 0;
+    } else if (_p.stock > 0) {
+      text = '${_p.stock} unit';
+      empty = false;
+    } else {
+      text = 'Belum ada stok';
+      empty = true;
     }
-    if (_p.stock > 0) {
-      return Text('${_p.stock} unit', style: const TextStyle(fontSize: 14, color: AppColors.textInk));
-    }
-    return StatusBadge.tone(AppBadgeTone.pending, label: 'Belum ada stok', showDot: false);
+    final fg = empty ? AppColors.amberInk : AppColors.tealDeep;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: empty ? AppColors.amberSurface : AppColors.mist,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.inventory_2, size: 14, color: fg),
+          const SizedBox(width: 5),
+          Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: fg)),
+        ],
+      ),
+    );
   }
 
-  Widget _price() {
+  /// Tarif Installer dan Reseller di bawah harga; tiap tarif satu kesatuan saat harus turun baris.
+  List<Widget> _tarif() {
     final tiers = [
       if (_p.priceInstaller != null) 'Installer ${formatRupiah(_p.priceInstaller!)}',
       if (_p.priceReseller != null) 'Reseller ${formatRupiah(_p.priceReseller!)}',
     ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Text(
-          formatRupiah(_p.sellPrice),
-          style: const TextStyle(fontSize: 14, color: AppColors.textInk),
+    if (tiers.isEmpty) return const [];
+    return [
+      const SizedBox(height: 4),
+      Padding(
+        padding: const EdgeInsets.only(right: 10),
+        child: Wrap(
+          spacing: 4,
+          children: [
+            for (var i = 0; i < tiers.length; i++)
+              Text(
+                i < tiers.length - 1 ? '${tiers[i]} •' : tiers[i],
+                style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted),
+              ),
+          ],
         ),
-        if (tiers.isNotEmpty)
-          // Tiap tarif satu kesatuan: kalau harus turun baris, turunnya per tarif, bukan di tengah angka.
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Wrap(
-              alignment: WrapAlignment.end,
-              spacing: 4,
-              children: [
-                for (var i = 0; i < tiers.length; i++)
-                  Text(
-                    i < tiers.length - 1 ? '${tiers[i]} •' : tiers[i],
-                    style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-                  ),
-              ],
-            ),
-          ),
-      ],
-    );
+      ),
+    ];
   }
 
   Widget _status() {
@@ -192,67 +233,128 @@ class ProductCard extends StatelessWidget {
     );
   }
 
-  Widget _actions() {
-    return Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          if (canManage) ...[
-            IconButton(
-              key: Key('produk-edit-${_p.id}'),
-              tooltip: 'Edit',
-              icon: const Icon(Icons.edit_outlined, size: 20),
-              onPressed: () => onEdit(_p),
-            ),
-            IconButton(
-              key: Key('produk-toggle-${_p.id}'),
-              tooltip: _p.active ? 'Nonaktifkan' : 'Aktifkan kembali',
-              icon: Icon(
-                _p.active ? Icons.delete_outline : Icons.restore,
-                size: 20,
-                color: _p.active ? AppColors.danger : null,
+  /// Strip "Outdoor: ..." di dasar kartu; ketuk untuk membuka/menutup blok Outdoor.
+  Widget _pairStrip() {
+    return Material(
+      color: expanded ? AppColors.mist : AppColors.cloud,
+      child: InkWell(
+        key: Key('produk-outdoor-toggle-${_p.id}'),
+        onTap: onToggleOutdoor,
+        child: Container(
+          decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.hairline))),
+          padding: const EdgeInsets.fromLTRB(14, 9, 12, 9),
+          child: Row(
+            children: [
+              const Icon(Icons.subdirectory_arrow_right, size: 16, color: AppColors.tealDeep),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Outdoor: ${_p.pairedProductName}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.tealDeep),
+                ),
               ),
-              onPressed: () => onToggleActive(_p),
-            ),
-          ],
-          const Padding(
-            padding: EdgeInsets.all(12),
-            child: Icon(Icons.chevron_right, size: 20, color: AppColors.textMuted),
+              Icon(expanded ? Icons.expand_less : Icons.expand_more, size: 18, color: AppColors.tealDeep),
+            ],
           ),
-        ],
+        ),
       ),
+    );
+  }
+
+  /// Menu titik tiga sebagai lembar bawah: Lihat batch, lalu Edit dan Nonaktifkan/Aktifkan kembali (admin, gudang).
+  Future<void> _showMenu(BuildContext context) {
+    final outdoor = row.outdoor;
+    final sub = [
+      if (_p.sku?.trim().isNotEmpty == true) _p.sku!,
+      if (_p.pairedProductName != null && outdoor != null)
+        'Indoor ${_p.stock} • Outdoor ${outdoor.stock}'
+      else
+        _p.stock > 0 ? '${_p.stock} unit' : 'Belum ada stok',
+    ].join(' • ');
+    return showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      builder: (ctx) {
+        void run(void Function(Product) action) {
+          Navigator.of(ctx).pop();
+          action(_p);
+        }
+
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _p.name,
+                  style: const TextStyle(
+                    fontFamily: AppFonts.display,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textInk,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(sub, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                const SizedBox(height: 8),
+                _MenuItem(
+                  key: Key('produk-lihat-${_p.id}'),
+                  icon: Icons.inventory_2_outlined,
+                  label: 'Lihat batch & tambah stok',
+                  onTap: () => run(onOpen),
+                ),
+                if (canManage) ...[
+                  _MenuItem(
+                    key: Key('produk-edit-${_p.id}'),
+                    icon: Icons.edit_outlined,
+                    label: 'Edit produk',
+                    onTap: () => run(onEdit),
+                  ),
+                  _MenuItem(
+                    key: Key('produk-toggle-${_p.id}'),
+                    icon: _p.active ? Icons.delete_outline : Icons.restore,
+                    label: _p.active ? 'Nonaktifkan' : 'Aktifkan kembali',
+                    color: _p.active ? AppColors.danger : null,
+                    onTap: () => run(onToggleActive),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
 
-/// Satu baris label (kiri, kecil, abu-abu) dan nilai (kanan), seperti sel tabel yang menjadi kartu di web.
-class _Line extends StatelessWidget {
-  const _Line({required this.label, required this.value});
+class _MenuItem extends StatelessWidget {
+  const _MenuItem({super.key, required this.icon, required this.label, required this.onTap, this.color});
 
+  final IconData icon;
   final String label;
-  final Widget value;
+  final VoidCallback onTap;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 120),
-            child: Text(label, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
-          ),
-          const SizedBox(width: 12),
-          Expanded(child: Align(alignment: Alignment.centerRight, child: value)),
-        ],
+    return Container(
+      decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.slate100))),
+      child: ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(icon, color: color ?? AppColors.textMuted),
+        title: Text(label, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500, color: color ?? AppColors.textInk)),
+        onTap: onTap,
       ),
     );
   }
 }
 
-/// Blok di bawah kartu saat "Outdoor: ..." dibuka: ringkasan Outdoor dan tiga aksi, atau pesan bila Outdoor-nya
+/// Blok di bawah kartu saat strip "Outdoor: ..." dibuka: ringkasan Outdoor dan tiga aksi, atau pesan bila Outdoor-nya
 /// tersaring oleh filter status.
 class _OutdoorBlock extends StatelessWidget {
   const _OutdoorBlock({
@@ -274,43 +376,44 @@ class _OutdoorBlock extends StatelessWidget {
     final outdoor = row.outdoor;
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-      padding: const EdgeInsets.all(12),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
       decoration: BoxDecoration(
-        color: AppColors.slate50,
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        border: Border.all(color: AppColors.hairline),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: AppColors.tealDeepOutline),
       ),
       child: outdoor == null
           ? Text(
               'Outdoor pasangan ("${row.product.pairedProductName}") lagi kesaring filter status di atas - '
               'ganti ke "Semua" buat lihat & kelola.',
-              style: const TextStyle(fontSize: 14, color: AppColors.textMuted),
+              style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
             )
           : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text.rich(
-                  TextSpan(
-                    style: const TextStyle(fontSize: 14, color: AppColors.textMuted),
-                    children: [
-                      const TextSpan(text: 'Outdoor: '),
-                      TextSpan(
-                        text: outdoor.name,
-                        style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.textInk),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        outdoor.name,
+                        style: const TextStyle(
+                          fontFamily: AppFonts.display,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textInk,
+                        ),
                       ),
-                      TextSpan(text: ' • ${_details(outdoor)}'),
-                    ],
-                  ),
-                  textAlign: TextAlign.center,
+                    ),
+                    if (!outdoor.active) StatusBadge.tone(AppBadgeTone.draft, label: 'Nonaktif', showDot: false),
+                  ],
                 ),
-                if (!outdoor.active) ...[
-                  const SizedBox(height: 6),
-                  StatusBadge.tone(AppBadgeTone.draft, label: 'Nonaktif', showDot: false),
-                ],
+                const SizedBox(height: 2),
+                Text(_details(outdoor), style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
                 const SizedBox(height: 8),
                 Wrap(
-                  alignment: WrapAlignment.center,
                   spacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     OutlinedButton(
                       key: Key('produk-outdoor-open-${outdoor.id}'),
@@ -325,6 +428,7 @@ class _OutdoorBlock extends StatelessWidget {
                       ),
                       TextButton(
                         key: Key('produk-outdoor-toggle-active-${outdoor.id}'),
+                        style: outdoor.active ? TextButton.styleFrom(foregroundColor: AppColors.danger) : null,
                         onPressed: () => onToggleActive(outdoor),
                         child: Text(outdoor.active ? 'Nonaktifkan' : 'Aktifkan'),
                       ),

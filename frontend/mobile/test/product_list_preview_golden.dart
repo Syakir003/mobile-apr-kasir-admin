@@ -98,8 +98,8 @@ void main() {
     await _loadFont('MaterialIcons', const ['fonts/MaterialIcons-Regular.otf']);
   });
 
-  Future<void> pump(WidgetTester tester, AppUser user) async {
-    tester.view.physicalSize = const Size(780, 4200);
+  Future<void> pump(WidgetTester tester, AppUser user, {double height = 2400}) async {
+    tester.view.physicalSize = Size(780, height);
     tester.view.devicePixelRatio = 2.0;
     addTearDown(tester.view.reset);
     final repo = FakeCrudRepository<Product>(seed: [for (final p in _sample()) MapEntry(p.id, p)]);
@@ -127,14 +127,32 @@ void main() {
       await expectLater(find.byType(ProductListScreen), matchesGoldenFile('preview_produk_${entry.key}_1_daftar.png'));
     });
 
-    testWidgets('daftar Produk AC, Outdoor dibuka, panduan disembunyikan (${entry.key})', (tester) async {
+    testWidgets('daftar Produk AC, Outdoor dibuka (${entry.key})', (tester) async {
       await pump(tester, entry.value);
-      await tester.tap(find.byKey(const Key('produk-panduan-sembunyikan')));
-      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('produk-outdoor-toggle-i1')));
       await tester.pumpAndSettle();
       await expectLater(
           find.byType(ProductListScreen), matchesGoldenFile('preview_produk_${entry.key}_2_outdoor.png'));
     });
   }
+
+  // Layar HP biasa (390 x 760): menu titik tiga dan lembar "Cara kerja".
+  testWidgets('menu titik tiga', (tester) async {
+    await pump(tester, admin, height: 1520);
+    await tester.tap(find.byKey(const Key('produk-menu-i1')));
+    await tester.pumpAndSettle();
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('preview_produk_3_menu.png'));
+  });
+
+  testWidgets('lembar Cara kerja', (tester) async {
+    await pump(tester, admin, height: 1520);
+    await tester.tap(find.byKey(const Key('produk-panduan')));
+    await tester.pumpAndSettle();
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('preview_produk_4_panduan.png'));
+  });
+
+  testWidgets('layar pertama HP', (tester) async {
+    await pump(tester, admin, height: 1520);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('preview_produk_0_layar_pertama.png'));
+  });
 }

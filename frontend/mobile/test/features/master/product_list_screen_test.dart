@@ -12,7 +12,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../support/fake_crud_repository.dart';
 
-// Daftar Produk AC disamakan dengan web (halaman master/produk di lebar HP). Admin dan gudang sama persis.
+// Daftar Produk AC: isi dan fungsi sama dengan web (halaman master/produk), bentuk kartu ringkas untuk HP
+// (keputusan 2026-12-03, usulan A). Admin dan gudang sama persis.
 
 Product _p(
   String id,
@@ -120,28 +121,31 @@ Future<void> _tap(WidgetTester tester, Finder f) async {
   await tester.pumpAndSettle();
 }
 
+/// Buka menu titik tiga kartu [id], lalu ketuk butir menu ber-key [itemKey].
+Future<void> _menu(WidgetTester tester, String id, String itemKey) async {
+  await _tap(tester, find.byKey(Key('produk-menu-$id')));
+  await _tap(tester, find.byKey(Key(itemKey)));
+}
+
 void main() {
   group('isi kartu (sama untuk admin dan gudang)', () {
     for (final user in [_admin, _gudang]) {
       final who = user.role.name;
 
-      testWidgets('$who: SKU, nama, merek/tipe, stok, harga, status dengan label seperti web', (tester) async {
+      testWidgets('$who: kartu ringkas memuat SKU, nama, merek/tipe, stok, harga, status', (tester) async {
         await _pump(tester, [_p('a', 'AC Sharp 1 PK', sku: 'PRD-0001', stock: 5)], user: user);
-        for (final label in ['SKU', 'Nama', 'Merek / Tipe', 'Stok', 'Harga Jual', 'Status']) {
-          expect(find.text(label), findsOneWidget, reason: label);
-        }
-        expect(find.text('PRD-0001'), findsOneWidget);
         expect(find.text('AC Sharp 1 PK'), findsOneWidget);
-        expect(find.text('Sharp • split'), findsOneWidget);
+        expect(find.text('PRD-0001 • Sharp • split'), findsOneWidget);
         expect(find.text('5 unit'), findsOneWidget);
         expect(find.text('Rp 5.500.000'), findsOneWidget);
         expect(find.text('Aktif'), findsWidgets);
       });
     }
 
-    testWidgets('SKU kosong tampil "-", merek dan tipe kosong tampil "-"', (tester) async {
-      await _pump(tester, [_p('a', 'Polos', brand: '', type: '')]);
-      expect(find.text('-'), findsNWidgets(2));
+    testWidgets('SKU, merek, dan tipe kosong: baris info tampil "-"; yang ada saja yang dicetak', (tester) async {
+      await _pump(tester, [_p('a', 'Polos', brand: '', type: ''), _p('b', 'Tanpa SKU', brand: 'LG', type: '')]);
+      expect(find.text('-'), findsOneWidget);
+      expect(find.text('LG'), findsOneWidget);
     });
 
     testWidgets('tarif Installer dan Reseller tampil di bawah harga jual', (tester) async {
@@ -276,11 +280,9 @@ void main() {
       expect(find.text('Daikin FTKQ25'), findsOneWidget);
     });
 
-    testWidgets('jumlah di judul panel mengikuti hasil saringan', (tester) async {
+    testWidgets('jumlah di samping filter mengikuti hasil saringan', (tester) async {
       await _pump(tester, list);
-      expect(find.text('Daftar Produk AC'), findsOneWidget);
-      expect(find.byKey(const Key('produk-jumlah')), findsOneWidget);
-      expect(tester.widget<Text>(find.byKey(const Key('produk-jumlah'))).data, '2');
+      expect(tester.widget<Text>(find.byKey(const Key('produk-jumlah'))).data, '2 produk');
     });
   });
 
@@ -313,16 +315,16 @@ void main() {
   });
 
   group('panduan', () {
-    testWidgets('tampil bawaan; Sembunyikan menggantinya dengan "Tampilkan panduan"; bisa ditampilkan lagi', (tester) async {
+    testWidgets('tidak memakan tempat di atas daftar; "Cara kerja" membuka lembar panduan; Tutup menutupnya', (tester) async {
       await _pump(tester, [_p('a', 'AC')]);
+      expect(find.text('Cara kerjanya'), findsNothing);
+      await _tap(tester, find.byKey(const Key('produk-panduan')));
       expect(find.text('Cara kerjanya'), findsOneWidget);
       expect(find.text('1. Tambah produk'), findsOneWidget);
       expect(find.text('2. Isi harga'), findsOneWidget);
       expect(find.text('3. Isi stok'), findsOneWidget);
-      await _tap(tester, find.text('Sembunyikan'));
+      await _tap(tester, find.byKey(const Key('produk-panduan-tutup')));
       expect(find.text('Cara kerjanya'), findsNothing);
-      await _tap(tester, find.text('Tampilkan panduan'));
-      expect(find.text('Cara kerjanya'), findsOneWidget);
     });
   });
 
@@ -330,12 +332,22 @@ void main() {
     for (final user in [_admin, _gudang]) {
       final who = user.role.name;
 
-      testWidgets('$who: tombol Tambah Produk, Edit, dan Nonaktifkan ada', (tester) async {
+      testWidgets('$who: Tambah Produk (FAB); menu titik tiga berisi Lihat batch, Edit, dan Nonaktifkan', (tester) async {
         await _pump(tester, [_p('a', 'AC')], user: user);
         expect(find.byKey(const Key('produk-tambah')), findsOneWidget);
+        expect(find.byType(FloatingActionButton), findsOneWidget);
+        expect(find.byKey(const Key('produk-edit-a')), findsNothing); // aksi tidak lagi berupa ikon di kartu
+        await _tap(tester, find.byKey(const Key('produk-menu-a')));
+        expect(find.byKey(const Key('produk-lihat-a')), findsOneWidget);
         expect(find.byKey(const Key('produk-edit-a')), findsOneWidget);
         expect(find.byKey(const Key('produk-toggle-a')), findsOneWidget);
         expect(find.byTooltip('Koreksi stok'), findsNothing);
+      });
+
+      testWidgets('$who: menu Lihat batch membuka detail stok produk itu', (tester) async {
+        await _pump(tester, [_p('a', 'AC Sharp')], user: user);
+        await _menu(tester, 'a', 'produk-lihat-a');
+        expect(find.text('detail stok product a AC Sharp'), findsOneWidget);
       });
 
       testWidgets('$who: ketuk kartu membuka detail stok produk itu', (tester) async {
@@ -346,7 +358,7 @@ void main() {
 
       testWidgets('$who: Edit membuka form edit', (tester) async {
         await _pump(tester, [_p('a', 'AC')], user: user);
-        await _tap(tester, find.byKey(const Key('produk-edit-a')));
+        await _menu(tester, 'a', 'produk-edit-a');
         expect(find.text('halaman edit a'), findsOneWidget);
       });
 
@@ -359,7 +371,7 @@ void main() {
 
     testWidgets('Nonaktifkan: dialog memuat peringatan stok; Batal tidak mengubah apa pun', (tester) async {
       final h = await _pump(tester, [_p('a', 'AC Sharp', stock: 4)]);
-      await _tap(tester, find.byKey(const Key('produk-toggle-a')));
+      await _menu(tester, 'a', 'produk-toggle-a');
       expect(find.text('Nonaktifkan “AC Sharp”?'), findsOneWidget);
       expect(find.textContaining('Produk ini masih punya stok 4 unit.'), findsOneWidget);
       await _tap(tester, find.text('Batal'));
@@ -369,7 +381,7 @@ void main() {
 
     testWidgets('Nonaktifkan: konfirmasi memanggil PATCH active:false dan memberi kabar', (tester) async {
       final h = await _pump(tester, [_p('a', 'AC Sharp', stock: 0)]);
-      await _tap(tester, find.byKey(const Key('produk-toggle-a')));
+      await _menu(tester, 'a', 'produk-toggle-a');
       expect(find.textContaining('Produk ini masih punya stok'), findsNothing);
       await _tap(tester, find.text('Ya, Nonaktifkan'));
       expect(h.patches.single.path, '/products/a');
@@ -382,7 +394,7 @@ void main() {
       await _tap(tester, find.byKey(const Key('produk-status')));
       await tester.tap(find.text('Nonaktif').last);
       await tester.pumpAndSettle();
-      await _tap(tester, find.byKey(const Key('produk-toggle-a')));
+      await _menu(tester, 'a', 'produk-toggle-a');
       expect(find.text('Aktifkan kembali “AC Lama”?'), findsOneWidget);
       await _tap(tester, find.text('Ya, Aktifkan'));
       expect(h.patches.single.body, {'active': true});
@@ -393,7 +405,7 @@ void main() {
       final outdoor = _p('o', 'Out', role: 'outdoor', sellPrice: 0, stock: 0);
       final indoor = _p('i', 'In', role: 'indoor', pairedId: 'o', pairedName: 'Out', stock: 0);
       await _pump(tester, [outdoor, indoor]);
-      await _tap(tester, find.byKey(const Key('produk-toggle-i')));
+      await _menu(tester, 'i', 'produk-toggle-i');
       expect(find.textContaining('berpasangan sama Outdoor "Out"'), findsOneWidget);
       expect(find.textContaining('TETAP aktif'), findsOneWidget);
     });

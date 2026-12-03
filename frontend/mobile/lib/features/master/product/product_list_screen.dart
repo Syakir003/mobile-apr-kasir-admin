@@ -16,8 +16,10 @@ import 'product_card.dart';
 import 'product_filters.dart';
 import 'product_guide_card.dart';
 
-/// Daftar Produk AC, disamakan dengan halaman master/produk di web seperti dimuat di lebar HP: judul, filter status
-/// dan Tambah Produk, kartu panduan, pencarian dan merek, panel daftar dengan kartu per produk, lalu halaman.
+/// Daftar Produk AC. Isi dan fungsinya sama dengan halaman master/produk di web (status, merek, pencarian, halaman,
+/// pasangan Outdoor, tarif, Tambah/Edit/Nonaktifkan, panduan), tetapi bentuknya ringkas untuk HP (keputusan Dennis
+/// 2026-12-03, "usulan A"): panduan dibuka dari tautan "Cara kerja" di app bar, cari lalu status + merek + jumlah
+/// sebaris, kartu ringkas ([ProductCard]), dan Tambah Produk sebagai FAB.
 /// Admin dan gudang memakai layar yang sama (keputusan 2026-12-03). Aturan penyaringannya ada di [buildProductPage].
 class ProductListScreen extends ConsumerStatefulWidget {
   const ProductListScreen({super.key});
@@ -31,7 +33,6 @@ class _ProductListScreenState extends ConsumerState<ProductListScreen> {
   var _status = ProductStatusFilter.aktif;
   String? _brand;
   var _page = 1;
-  var _showGuide = true;
   String? _expandedId;
 
   @override
@@ -129,54 +130,33 @@ class _ProductListScreenState extends ConsumerState<ProductListScreen> {
         : buildProductPage(all: all, status: _status, query: _search.text, brand: brand, page: _page);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Produk AC')),
+      appBar: AppBar(
+        title: const Text('Produk AC'),
+        actions: [
+          TextButton.icon(
+            key: const Key('produk-panduan'),
+            onPressed: () => showProductGuide(context),
+            icon: const Icon(Icons.info_outline, size: 18),
+            label: const Text('Cara kerja'),
+          ),
+          const SizedBox(width: 4),
+        ],
+      ),
+      floatingActionButton: canManage
+          ? FloatingActionButton.extended(
+              key: const Key('produk-tambah'),
+              onPressed: () => context.push('/products/new'),
+              icon: const Icon(Icons.add),
+              label: const Text('Tambah Produk'),
+            )
+          : null,
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+            // Ruang bawah supaya kartu terakhir dan halaman tidak tertutup FAB.
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
             children: [
-              const Text(
-                'Katalog unit AC yang dijual di POS. Klik baris buat lihat batch & tambah stok.',
-                style: TextStyle(fontSize: 14, color: AppColors.textMuted, height: 1.4),
-              ),
-              const SizedBox(height: 16),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  SizedBox(
-                    width: 160,
-                    child: _SelectBox<ProductStatusFilter>(
-                      fieldKey: const Key('produk-status'),
-                      value: _status,
-                      items: {for (final s in ProductStatusFilter.values) s: s.label},
-                      onChanged: (s) => _reset(status: s),
-                    ),
-                  ),
-                  if (canManage)
-                    FilledButton.icon(
-                      key: const Key('produk-tambah'),
-                      onPressed: () => context.push('/products/new'),
-                      icon: const Icon(Icons.add, size: 18),
-                      label: const Text('Tambah Produk'),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              if (_showGuide)
-                ProductGuideCard(onHide: () => setState(() => _showGuide = false))
-              else
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton(
-                    key: const Key('produk-panduan-tampilkan'),
-                    onPressed: () => setState(() => _showGuide = true),
-                    child: const Text('Tampilkan panduan'),
-                  ),
-                ),
-              const SizedBox(height: 16),
               TextField(
                 key: const Key('produk-search'),
                 controller: _search,
@@ -199,19 +179,43 @@ class _ProductListScreenState extends ConsumerState<ProductListScreen> {
                 ),
               ),
               const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: SizedBox(
-                  width: 192,
-                  child: _SelectBox<String?>(
-                    fieldKey: const Key('produk-merek'),
-                    value: brand,
-                    items: {null: 'Semua merek', for (final b in brands) b: b},
-                    onChanged: (b) => b == null ? _reset(clearBrand: true) : _reset(brand: b),
+              Row(
+                children: [
+                  SizedBox(
+                    width: 118,
+                    child: _SelectBox<ProductStatusFilter>(
+                      fieldKey: const Key('produk-status'),
+                      value: _status,
+                      items: {for (final s in ProductStatusFilter.values) s: s.label},
+                      onChanged: (s) => _reset(status: s),
+                    ),
                   ),
-                ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 180),
+                        child: _SelectBox<String?>(
+                          fieldKey: const Key('produk-merek'),
+                          value: brand,
+                          items: {null: 'Semua merek', for (final b in brands) b: b},
+                          onChanged: (b) => b == null ? _reset(clearBrand: true) : _reset(brand: b),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (page != null) ...[
+                    const SizedBox(width: 8),
+                    Text(
+                      '${page.total} produk',
+                      key: const Key('produk-jumlah'),
+                      style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                    ),
+                  ],
+                ],
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               ..._content(async, page, shown, canManage),
             ],
           ),
@@ -250,27 +254,18 @@ class _ProductListScreenState extends ConsumerState<ProductListScreen> {
       ];
     }
     return [
-      _Panel(
-        total: page.total,
-        child: Column(
-          children: [
-            for (final row in page.rows)
-              ProductCard(
-                key: ValueKey(row.product.id),
-                row: row,
-                expanded: _expandedId == row.product.id,
-                canManage: canManage,
-                onToggleOutdoor: () =>
-                    setState(() => _expandedId = _expandedId == row.product.id ? null : row.product.id),
-                onOpen: _openDetail,
-                onEdit: _openEdit,
-                onToggleActive: (p) => _toggleActive(p, shown),
-              ),
-            const SizedBox(height: 8),
-          ],
+      for (final row in page.rows)
+        ProductCard(
+          key: ValueKey(row.product.id),
+          row: row,
+          expanded: _expandedId == row.product.id,
+          canManage: canManage,
+          onToggleOutdoor: () => setState(() => _expandedId = _expandedId == row.product.id ? null : row.product.id),
+          onOpen: _openDetail,
+          onEdit: _openEdit,
+          onToggleActive: (p) => _toggleActive(p, shown),
         ),
-      ),
-      const SizedBox(height: 12),
+      const SizedBox(height: 4),
       _PaginationFooter(
         page: page.page,
         totalPages: page.totalPages,
@@ -278,59 +273,6 @@ class _ProductListScreenState extends ConsumerState<ProductListScreen> {
         onPage: (p) => setState(() => _page = p),
       ),
     ];
-  }
-}
-
-/// Panel "Daftar Produk AC" dengan jumlah di judulnya (PanelTitle di web).
-class _Panel extends StatelessWidget {
-  const _Panel({required this.total, required this.child});
-
-  final int total;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-      ),
-      // Garis tepi di atas isi: latar judul panel tidak boleh menutupinya.
-      foregroundDecoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.hairline),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            color: AppColors.slate50,
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            child: Row(
-              children: [
-                const Text(
-                  'Daftar Produk AC',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.textInk),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                  decoration: BoxDecoration(color: AppColors.mist, borderRadius: BorderRadius.circular(AppRadius.pill)),
-                  child: Text(
-                    '$total',
-                    key: const Key('produk-jumlah'),
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.tealDeep),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 1, color: AppColors.hairline),
-          child,
-        ],
-      ),
-    );
   }
 }
 
