@@ -1,0 +1,220 @@
+# Produk AC: web dirapikan, gudang disamakan dengan admin, lalu Flutter disamakan dengan web (keputusan Dennis, 2026-12-03)
+
+## 1. Latar
+
+Halaman Produk AC di app Flutter jauh lebih miskin informasi daripada web dan terpecah per role. Daftar Flutter
+hanya menampilkan nama, merek, kategori, dan harga (admin); tidak ada stok, SKU, tipe, pasangan Indoor/Outdoor, filter
+status/merek, atau halaman. Mengetuk baris membawa admin ke form edit, gudang ke layar detail stok khusus gudang
+(`StockDetailScreen._warehouse()`, `GudangStockInScreen`, `GudangEditScreen`), dan role lain tidak melihat menunya.
+Web memakai satu halaman daftar dan satu halaman detail untuk semua role; perbedaan role hanya menyembunyikan atau
+menampilkan bagian, dan untuk gudang cukup banyak (14 baris memakai `isGudang` di daftar web).
+
+Tujuan Dennis: halaman Produk AC di Flutter sama dengan web **seperti web dimuat di lebar HP** (bukan desktop):
+fungsi, isi, dan letaknya sama, tidak kurang tidak lebih. Dan, supaya sama di semua role, **gudang diperlakukan persis
+seperti admin di halaman Produk AC**.
+
+## 2. Keputusan
+
+1. Dikerjakan **bertahap**, tiap langkah punya spec dan rencana sendiri. Langkah 0 web (0a rapikan tampilan HP, 0b gudang
+   sama dengan admin), Langkah 1 daftar di Flutter, Langkah 2 halaman detail, Langkah 3 form Tambah/Edit. Dokumen ini
+   Langkah 0 dan 1.
+2. Acuan tampilan HP di web punya tiga kejanggalan (bagian 4). Keputusan: **web dirapikan dulu, baru Flutter menyalin**
+   hasil yang sudah rapi. Web dan Flutter pasti sama.
+3. **Gudang = admin di halaman Produk AC** (bagian 5). Dennis memilih ini setelah diberi tahu bahwa ia (a) melanggar aturan
+   CLAUDE.md "harga beli dan margin tidak bocor ke role non-admin" dan (b) membatalkan keputusan 2026-11-28 "gudang tidak
+   mengisi dan tidak menerima harga". Berlaku hanya untuk Produk AC; Sparepart dan halaman lain tidak berubah.
+4. Flutter SDK dipasang di laptop ini (3.50.1, `C:\src\flutter`) supaya kode bisa dianalisis, dites, dan dirender jadi
+   gambar. APK dan rilis OTA tetap dikerjakan Syakir (kunci rilis ada di laptopnya).
+5. Daftar Produk AC di Flutter ditulis sebagai **layar baru yang berdiri sendiri**, bukan memperluas `MasterListScaffold`
+   yang dipakai bersama Sparepart, Jasa, dan Paket (fitur filter, halaman, dan pasangan hanya ada di Produk AC).
+6. Akses menu tidak berubah: hanya admin dan gudang yang punya Produk AC.
+
+## 3. Acuan
+
+Tangkapan layar web di lebar 390 px (admin dan gudang, data contoh dengan paket Split, produk tanpa stok, dan produk
+menunggu harga): `C:\DENNIS\Foto\ac\acuan-produk-ac-web-hp\` (`admin-1-daftar.png`, `admin-2-daftar-outdoor-dibuka.png`,
+`admin-3-dialog-tambah.png`, `admin-4-detail-paket.png`, dan padanannya `gudang-1` sampai `gudang-4`). Gambar gudang
+menunjukkan keadaan SEBELUM Langkah 0b. Sumber kebenaran isi: `Nest/epos-frontend-web/src/app/(dashboard)/master/produk/page.tsx`
+dan `[id]/product-detail-client.tsx`.
+
+Kondisi awal Flutter (SDK 3.50.1, sebelum perubahan): `flutter test` 665 tes lulus semua; `flutter analyze` 162 isu, semuanya
+info `deprecated_member_use` pada impor `package:flutter/material.dart` (artefak SDK yang lebih baru), 0 warning, 0 error.
+
+## 4. Langkah 0a: rapikan web di lebar HP
+
+Di bawah 768 px, `components/ui/table.tsx` memberi tiap sel label dari teks header kolomnya (berdasarkan urutan sel di baris)
+dan `globals.css` mengubah baris jadi kartu dengan tiap sel berupa baris flex. Tiga kejanggalan, turunan mekanisme ini:
+
+1. **Harga Jual patah** ("Rp 3.10" lalu "0.000") pada baris yang punya harga Installer/Reseller. Sebab: isi sel berupa teks
+   polos dan `<p>` bersaudara, jadi dua item flex terpisah, dan teks harga ikut menyusut sampai patah di tengah angka.
+   Perbaikan: bungkus harga dan baris tarif dalam satu elemen yang ditumpuk vertikal, harga di baris sendiri.
+   Berlaku di `page.tsx` (kolom Harga Jual) dan di sel Modal pada halaman detail ("Rp 4.680.000" patah, ikut "per paket" dan
+   tautan Ubah modal).
+2. **Baris Outdoor yang dibuka berantakan:** label "SKU" tanpa isi (sel kosong pertama ikut diberi label) dan teks
+   "- • - • 2 unit • Rp 0" saat merek dan tipe Outdoor kosong. Perbaikan: sel kosong tidak ditampilkan di kartu HP; bagian
+   merek/tipe yang kosong tidak dicetak (bukan diganti "-"). Teks bagian itu hanya memuat yang ada.
+3. **Label kartu batch di halaman detail bergeser** untuk baris kedua sebuah paket (Outdoor): "Tanggal" sejajar nama Outdoor,
+   "Supplier" sejajar angka stok, "Modal" sejajar tombol Lihat/Cetak. Sebab: tiga sel pertama memakai `rowSpan` hanya di
+   baris pertama kelompok, sehingga baris berikutnya punya lebih sedikit sel dan label dipetakan menurut urutan sel, bukan
+   menurut kolom sebenarnya. Perbaikan: `table.tsx` menghitung kolom dengan memperhitungkan `rowSpan` dari baris di atasnya,
+   sehingga label tiap sel sesuai kolomnya. Kartu Outdoor lalu berisi Unit, Stok, Label QR dengan label yang benar.
+
+Perbaikan sel kosong dan penghitungan kolom berlaku untuk semua tabel yang memakai komponen `Table`, jadi pada rencana kerja
+wajib dicek visual semua halaman bertabel yang punya `rowSpan` atau sel kosong (hasil `grep`), bukan hanya Produk AC.
+Tampilan desktop tidak boleh berubah selain teks "- •" pada baris Outdoor yang dibuka.
+
+Kriteria selesai: tangkapan layar ulang di 390 px dengan data contoh yang sama menunjukkan ketiganya rapi; `npm run lint`
+dan `npm run build` bersih; tampilan desktop (1280 px) halaman Produk AC dan detail tidak berubah selain yang disebut di atas.
+
+## 5. Langkah 0b: gudang sama dengan admin di halaman Produk AC
+
+Hari ini gudang dibatasi di dua lapis: server membuang semua kolom harga dari setiap respons gudang (`HidePricesInterceptor`,
+global) dan hanya boleh `editIdentity` (nama, kategori); web menyembunyikan harga dan memberi tombol khusus gudang.
+Setelah Langkah 0b, di halaman Produk AC (`/master/produk` dan `/master/produk/[id]`) gudang melihat dan melakukan **semua
+yang dilakukan admin**: semua harga termasuk modal, tambah produk dengan harga, ubah semua isian, nonaktifkan dan aktifkan,
+barang masuk dengan modal, restock Outdoor, dan Ubah modal.
+
+### 5.1 Backend (`Nest/epos-backend`)
+
+- **Penyaring harga:** tambahkan penanda per-endpoint (dekorator metadata) yang membuat `HidePricesInterceptor` tidak membuang
+  harga untuk gudang. Dipasang di `ProductsController` (seluruh kelas) dan `StockController.stockIn`. Endpoint lain
+  (Sparepart, kasir-scan, laporan, dan seterusnya) tetap membuang harga untuk gudang.
+- **`PATCH /products/:id`:** gudang memakai jalur `update` penuh yang sama dengan admin (cabang `editIdentity` dihapus dari
+  controller). `ProductsService.editIdentity` dan `products.edit-identity.spec.ts` dihapus karena tidak lagi dipakai
+  (`SparepartsService.editIdentity` tidak diubah).
+- **`POST /products`:** gudang memakai jalur `create` admin (harga ikut, produk aktif; tanpa aturan "selalu menunggu harga").
+  Admin tetap diberi notifikasi informatif "Produk Baru dari Gudang" ("<nama> ditambahkan oleh gudang.").
+- **`GET /products/:id/batches`:** `includeBuyPrice` benar untuk admin dan gudang (sekarang hanya admin). Role lain (kasir,
+  teknisi) tetap tanpa harga beli.
+- **Ubah modal:** halaman `/stock/modal` dibuka untuk gudang tetapi hanya berisi batch produk AC. Daftar modal (`StockCostService.list`,
+  yang sekarang mencampur produk dan sparepart dan tidak punya parameter jenis) menyaring `kind = 'product'` bila yang meminta
+  gudang, dan harganya tidak dibuang (penanda di `StockController.listCosts`). `PUT /stock/batches/:itemCostId/cost` untuk
+  gudang ditolak (403) bila batch-nya bukan produk. Modal Sparepart tetap admin saja. Tab "Belum Diisi" dan "Semua Batch"
+  tidak berubah.
+- `POST /stock/in`: tidak berubah (server sudah menerima `buyPrice` dari role mana pun). Notifikasi "Modal Belum Diisi" saat
+  gudang menerima barang tanpa modal tetap berlaku.
+
+### 5.2 Web (`Nest/epos-frontend-web`)
+
+- `master/produk/page.tsx`: buang semua pemakaian `isGudang` (14 baris): `hidePrice`, `onFix` (ikon Koreksi stok dan dialog
+  identitas khusus gudang di baris), teks "Harga diisi admin...", dan penghilangan `buyPrice`. Gudang memakai alur admin.
+  Ikon Koreksi stok tidak ada lagi di baris (admin pun tidak punya); gudang tetap bisa membuka **Opname Stok** dari menunya.
+- `master/produk/[id]`: halaman server memberi `isAdmin` untuk `admin` dan `gudang`; `product-detail-client.tsx` tidak berubah.
+- `proxy.ts`: aturan `/stock/modal` menerima `gudang`. Halaman Modal Barang tidak berubah (penyaringan produk saja ada di server).
+- Menu gudang tidak berubah (Ubah modal dicapai dari tautan di detail produk).
+- `Nest/CLAUDE.md` (di-git-ignore) diperbarui: bagian 6 dan aturan 14 mencatat bahwa gudang melihat dan mengubah harga di Produk AC.
+
+### 5.3 Dampak dan risiko yang diketahui
+
+- **Gudang kini melihat harga beli (modal) dan margin produk AC.** Ini yang diputuskan Dennis. Sparepart tetap tanpa harga untuk
+  gudang.
+- **APK lama (1.0.23) di HP gudang** yang menambah produk lewat form lamanya mengirim harga 0. Dengan jalur admin produknya
+  langsung aktif dengan harga Rp 0 (bukan "Menunggu harga" lagi); kasir harus mengetik harganya di POS (produk AC punya
+  isian harga di keranjang dan menahan checkout bila kosong). Teratasi bila Flutter diperbarui di Langkah 1 sampai 3.
+- Lencana "Menunggu harga" tidak muncul lagi untuk produk baru dari gudang; produk lama yang masih menunggu harga tetap
+  tampil begitu dan diisi lewat Edit.
+
+### 5.4 Pembuktian
+
+Tes backend: spec penyaring harga (penanda membuat gudang menerima harga; tanpa penanda tetap dibuang), `products.controller.spec`
+(gudang `create` aktif dan berharga, `update` penuh, `findBatches` menyertakan harga beli untuk gudang dan tidak untuk
+kasir), tes baru `stock` untuk batasan Ubah modal gudang (produk lolos, sparepart 403). Seluruh suite backend tetap hijau,
+`tsc` bersih. Web: tangkapan layar ulang sebagai gudang di 390 px: daftar dengan Harga Jual dan aksi Edit/Nonaktifkan,
+dialog tambah dengan isian harga, detail dengan modal dan Ubah modal, dan Modal Barang yang hanya berisi baris produk; `npm run lint`
+dan `build` bersih.
+
+## 6. Langkah 1: Daftar Produk AC di Flutter
+
+### 6.1 Isi layar (dari atas ke bawah, persis urutan web di HP)
+
+1. Judul **Produk AC**, subjudul "Katalog unit AC yang dijual di POS. Klik baris buat lihat batch & tambah stok."
+2. Baris kontrol: pilihan status (**Aktif** bawaan, Nonaktif, Semua) dan tombol **Tambah Produk** (admin dan gudang).
+3. Kartu **Cara kerjanya**: tiga langkah (1. Tambah produk, 2. Isi harga, 3. Isi stok) dan catatan abu-abu "Cara membaca
+   tabel", dengan tombol **Sembunyikan**; bila disembunyikan muncul tombol **Tampilkan panduan**. Teksnya sama dengan web.
+   Tidak disimpan antar pembukaan layar (web memakai `useState(true)`).
+4. Kolom cari ("Cari nama, SKU, merek, atau model...") dan pilihan **Semua merek**. Pencarian: semua kata harus ada di
+   salah satu dari nama, SKU, merek, model, tipe, kategori (huruf besar/kecil diabaikan, urutan bebas). Baris pasangan
+   tampil bila Indoor ATAU Outdoor-nya cocok.
+5. Panel **Daftar Produk AC** dengan jumlah. Hanya produk "tingkat atas" yang jadi kartu: Outdoor yang sudah menjadi pasangan
+   sebuah Indoor tidak punya kartu sendiri. Isi tiap kartu, baris label dan nilai:
+   - **SKU**, **Nama**, **Merek / Tipe** ("merek • tipe", "-" bila keduanya kosong), **Stok**, **Harga Jual**, **Status**.
+   - Di bawah nama: "Outdoor: <nama>" bila berpasangan; mengetuknya membuka/menutup blok Outdoor di bawah kartu
+     (merek • tipe yang ada, stok, harga, lalu Lihat batch, Edit, Nonaktifkan/Aktifkan). Bila Outdoor-nya tersaring oleh filter
+     status, tampil pesan yang sama dengan web ("lagi kesaring filter status ... ganti ke Semua").
+   - **Stok**: "N unit" bila lebih dari 0, lencana "Belum ada stok" bila 0, dan "Indoor X • Outdoor Y" bila berpasangan.
+   - **Harga Jual**: harga jual dan, bila ada, baris "Installer Rp ... • Reseller Rp ..." (admin dan gudang sama).
+   - **Status**: Aktif, Nonaktif, atau Menunggu harga (nonaktif dan harga belum lebih dari 0, bukan Outdoor pasangan).
+   - **Aksi** (admin dan gudang sama): Edit dan Nonaktifkan/Aktifkan (dialog konfirmasi). Mengetuk kartu membuka detail.
+6. Footer halaman: "Halaman X dari Y (N produk)" dengan tombol sebelumnya/berikutnya, 25 produk per halaman.
+7. Keadaan: memuat, galat (judul dan petunjuk muat ulang), kosong (teks sama dengan web, termasuk saat filter tidak cocok).
+8. Mengganti status, pencarian, atau merek mengembalikan ke halaman 1. Kembali dari detail memulihkan status, pencarian,
+   merek, dan halaman (layar daftar tetap hidup di bawah halaman berikutnya, tidak dibangun ulang).
+
+Penampilan mengikuti kartu web di HP (label kecil abu-abu di kiri, nilai rata kanan, baris aksi ikon di bawah) dengan tema
+Flutter yang sudah ada. Kejanggalan di bagian 4 tidak ditiru karena web sudah dirapikan lebih dulu.
+
+### 6.2 Data
+
+- `Product` (Flutter) ditambah: `sku`, `model`, `acRole`, `pairedProductId`, `pairedProduct` (id dan nama), `priceInstaller`,
+  `priceReseller`, `priceSingle`. Semua opsional; pembacaan mengikuti `fromMap` yang ada. Perubahan model tidak boleh merusak
+  form lama (`toMap` dan `productToNestBody` tetap).
+- Daftar diambil per status: `GET /products?status=active|inactive|all`. Sekarang Flutter memanggil `/products` tanpa status
+  (bawaan server: aktif), jadi hanya produk aktif yang pernah tampil.
+- Server sudah mengirim semua yang dibutuhkan: `pairedProduct { id, name }`, harga tarif, `stock`, `sku`, `acRole`, dan
+  (setelah Langkah 0b) semuanya juga untuk gudang. Tidak ada perubahan backend di Langkah 1.
+- Aturan "menunggu harga" dan tersaring/pasangan mengikuti `lib/pending-price` dan `topLevelProducts` di web.
+
+### 6.3 Navigasi dan aksi (sampai Langkah 2 dan 3 selesai)
+
+Admin dan gudang sama:
+
+| Aksi | Tujuan |
+|---|---|
+| Ketuk kartu, Lihat batch | form edit yang ada (`/products/:id/edit`) |
+| Tambah Produk | form yang ada (`/products/new`) |
+| Edit | form edit yang ada |
+| Nonaktifkan/Aktifkan | `PATCH /products/:id { active }` setelah konfirmasi |
+
+Rute edit dan baru dibuka untuk gudang di daftar putih `core/router/redirect.dart` (sekarang hanya `/products` dan
+`/products/new`). Langkah 2 mengganti tujuan "Ketuk kartu" menjadi halaman detail baru, Langkah 3 mengganti form.
+
+### 6.4 Berkas
+
+- Ubah: `lib/data/models/product.dart`, `lib/data/repositories/master_data_repository.dart`, `lib/features/master/master_providers.dart`
+  (provider daftar per status), `lib/features/master/product/product_list_screen.dart` (ditulis ulang),
+  `lib/core/router/redirect.dart` (izin gudang).
+- Baru (satu tanggung jawab per berkas): `product_filters.dart` (fungsi murni: pencarian, saring merek, kelompok pasangan,
+  halaman; mudah dites), `product_card.dart` (kartu dan blok Outdoor), `product_guide_card.dart` (kartu panduan).
+- `MasterListScaffold` dan layar Sparepart, Jasa, Paket tidak diubah. Layar gudang khusus (`GudangEditScreen`,
+  `_warehouse()`) tetap ada untuk Sparepart dan menu Stok.
+
+### 6.5 Pembuktian
+
+- Tes widget baru (`test/features/master/product_list_screen_test.dart` diperbarui): pencarian multi-kata, saring merek dan
+  status, kelompok pasangan (Outdoor tidak jadi kartu sendiri, blok Outdoor bisa dibuka), tiga bentuk stok, harga tampil untuk
+  admin dan gudang, aksi sama untuk dua role, halaman 25 per halaman, kembali memulihkan filter, keadaan memuat/galat/kosong.
+- Tes golden: gambar layar 390 px (daftar, Outdoor dibuka, panduan disembunyikan), dibandingkan berdampingan dengan tangkapan
+  layar web yang sudah dirapikan, dan diperiksa Dennis.
+- `flutter analyze`: 0 warning dan 0 error; isu `deprecated_member_use` pada `material.dart` mengikuti pola berkas yang ada
+  (info, tidak dihitung). `flutter test`: seluruh tes lulus seperti kondisi awal (665 tes lama tetap hijau).
+- Tidak ada rilis APK dalam pekerjaan ini. Setelah selesai, Syakir menarik `production`, mengujinya, dan merilis.
+
+## 7. Di luar cakupan
+
+Dialog dan form Tambah/Edit Flutter (Langkah 3), halaman detail Flutter (Langkah 2), menu Stok, hak akses Sparepart dan halaman
+lain, akses menu per role, daftar Sparepart/Jasa/Paket, dan perbaikan web selain yang disebut di bagian 4 dan 5.
+
+Catatan untuk langkah berikutnya: karena gudang sama dengan admin, halaman detail (Langkah 2) dan form (Langkah 3) di Flutter
+juga satu jalur untuk dua role, tanpa layar gudang khusus untuk Produk AC.
+
+## 8. Risiko dan catatan kerja
+
+- `flutter pub get` dengan SDK 3.50.1 mengubah `pubspec.lock` (8 dependensi transitif naik) dan menambah blok `exclude` di
+  `analysis_options.yaml`. Dua berkas ini **tidak boleh ikut commit**; dikembalikan di akhir pekerjaan. Syakir memakai SDK
+  sendiri dan `pubspec.lock` repo tetap yang lama.
+- Perbedaan SDK: info `deprecated_member_use` pada `material.dart` ada di SDK 3.50 saja; jangan "memperbaikinya" dengan
+  mengganti impor di berkas yang tidak terkait.
+- Syakir aktif di folder yang sama (rilis terakhir 28 Nov, APK 1.0.23). Perubahan Flutter dikomit kecil-kecil dan hanya
+  berkas yang disebut di bagian 6.4, supaya mudah digabung. Tidak ada push tanpa persetujuan Dennis.
+- Langkah 0b mengubah backend yang dipakai VPS: setelah di-push ke `production` ia ikut naik pada deploy berikutnya
+  (`deploy-vps.sh production`). Tidak ada migrasi baru.
