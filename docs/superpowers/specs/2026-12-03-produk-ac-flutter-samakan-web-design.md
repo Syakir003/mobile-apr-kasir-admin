@@ -227,7 +227,7 @@ Langkah 2 mengganti tujuan "Ketuk kartu" menjadi halaman detail baru, Langkah 3 
 
 ## 7. Di luar cakupan
 
-Dialog dan form Tambah/Edit Flutter (Langkah 3), halaman detail Flutter (Langkah 2, lihat bagian 9), menu Stok, hak akses Sparepart dan halaman
+Dialog dan form Tambah/Edit Flutter (Langkah 3, lihat bagian 10), halaman detail Flutter (Langkah 2, lihat bagian 9), menu Stok, hak akses Sparepart dan halaman
 lain, akses menu per role, daftar Sparepart/Jasa/Paket, dan perbaikan web selain yang disebut di bagian 4 dan 5.
 
 Catatan untuk langkah berikutnya: karena gudang sama dengan admin, halaman detail (Langkah 2) dan form (Langkah 3) di Flutter
@@ -340,4 +340,118 @@ diarahkan ke detail baru.
   konfirmasi); lembar modal (dua konfirmasi, id batch Indoor untuk paket); pilih unit dan PDF 70 x 50; tiga pintu masuk
   navigasi; admin dan gudang melihat hal yang sama.
 - Golden layar 390 px (paket, biasa, Outdoor milik paket, Per Unit, Barang Masuk, lembar modal) diperiksa Dennis.
+- `flutter analyze` tanpa warning/error baru; seluruh `flutter test` lulus. Tanpa rilis APK.
+
+## 10. Langkah 3: form Tambah/Edit Produk AC di Flutter (disetujui Dennis, 2026-12-03)
+
+Acuan: dialog Tambah/Edit di `Nest/epos-frontend-web/src/app/(dashboard)/master/produk/page.tsx` (`productSchema`,
+`composeName`, `toFormValues`, `PairPicker`, `choosePair`, `saveMutation`, `recordInitialStock`, `validateInitialStock`,
+`validateOutdoorDraft`, `withOrphanCleanup`) dan `src/lib/form-number.ts`. Backend TIDAK berubah. Admin dan gudang satu jalur.
+
+### 10.1 Bentuk layar
+
+- Tetap layar penuh di rute yang ada (`/products/new`, `/products/:id/edit`), bukan dialog: form ini panjang dan di HP
+  dialog web pun sudah setinggi layar. Judul "Tambah Produk" / "Edit Produk", tombol Simpan tetap di bawah
+  ("Menyimpan..." saat jalan).
+- Form Edit memuat data sendiri lewat `GET /products/:id` (bukan objek dari daftar), supaya `priceSingle`, `pairedProductId`,
+  dan `pairedWithMe` selalu terbaru dan rute edit tetap jalan tanpa `extra`. Bila berpasangan, `GET /products/<id Outdoor>`
+  mengisi bagian Outdoor ("Memuat data Outdoor"; gagal = pesan "Gagal memuat data Outdoor pasangan."). Kandidat pasangan
+  dari `GET /products?status=active`, hanya dimuat bila produk belum berpasangan (sama dengan web).
+- Kotak keterangan di atas sama dengan web: "Yang diubah di sini" (edit) / "Langkahnya" (tambah).
+
+### 10.2 Isian (urutan web)
+
+1. Jenis Input (tambah saja): Indoor (unit tunggal) / Outdoor (unit tunggal) / Split - Indoor + Outdoor sekaligus, dengan
+   keterangan web. Bawaan Indoor.
+2. Nama (wajib, "Wajib diisi"). Label "Nama Unit Indoor" untuk Split atau Indoor berpasangan. Terisi otomatis
+   Merek + Model + "<PK> PK" sampai diketik sendiri; di Edit, nama yang berbeda dari rakitan dianggap sudah diketik.
+3. Merek, Model, Tipe, Kategori: semuanya opsional, teks bebas (placeholder web). Ini MENGUBAH form lama: Merek dan Tipe
+   tidak wajib lagi, Kategori bukan pilihan tetap lagi, Model baru ada.
+4. Harga Jual Ritel (wajib, "Harga jual wajib diisi"); label dan keterangan "Harga Jual Paket (Split) - Ritel" untuk Split,
+   Indoor berpasangan, atau saat Outdoor dipilih di Edit.
+5. Harga Installer, Harga Reseller (opsional, "Belum diisi"; kosong dikirim `null` = hapus). Di HP bertumpuk, bukan
+   berdampingan seperti web, supaya "Belum diisi" tidak terpotong.
+6. Harga Indoor Satuan / Harga Outdoor Satuan - Ritel (opsional): muncul untuk Split, Indoor berpasangan, Outdoor dipilih,
+   atau produk yang jadi Outdoor pasangan (label Outdoor). Di Edit, nilai 0 tampil kosong (aturan web).
+7. PK (opsional, koma jadi titik, `kPkHint`, satu baris penuh), BTU dan Watt (berdampingan) (opsional, "Harus berupa bilangan bulat"), Garansi, Deskripsi,
+   Inverter (kotak centang). PK tetap melewati `confirmPk` seperti web.
+8. Bagian Outdoor (lihat 10.3).
+9. Stok Awal (opsional, tambah saja; lihat 10.4).
+10. Peran Unit (edit, hanya produk yang tidak berpasangan): Indoor / Outdoor / Belum ditentukan, keterangan web.
+11. "Produk aktif (tampil di POS)" (edit saja). Nilai awal = aktif, atau tercentang bila harga jual masih 0
+    (produk menunggu harga langsung aktif begitu harganya diisi).
+
+Galat isian tampil di bawah kolomnya sebagai teks yang dikendalikan state (pelajaran Langkah 2), dan layar menggulir ke
+galat pertama.
+
+### 10.3 Pasangan Indoor-Outdoor
+
+- Tambah Split: kartu "Unit Outdoor Pasangan" berisi Nama Outdoor (wajib: "Nama unit Outdoor wajib diisi buat mode Split.")
+  dan Harga Outdoor Satuan, plus catatan harga web.
+- Edit Indoor berpasangan: Nama Outdoor dan Harga Outdoor Satuan terisi dan bisa diubah.
+- Edit produk belum berpasangan (peran Indoor atau Belum ditentukan): "Pilih Outdoor yang sudah ada" ATAU ketik Nama Outdoor
+  untuk membuat Outdoor baru. Nama kosong dan tidak memilih = pasangan tidak disentuh.
+- Edit produk berperan Outdoor (belum berpasangan): kartu "Pasangkan dengan Indoor" dengan pemilih Indoor.
+- Produk yang sudah jadi Outdoor pasangan: tidak ada bagian Outdoor dan Peran Unit (sama dengan web).
+- Pemilih pasangan di HP: kolom yang bila diketuk membuka lembar bawah tinggi berisi kolom cari ("Cari produk Outdoor..." /
+  "Cari produk Indoor...") dan daftar maks. 30 produk (nama, "Stok N", " • peran belum ditandai" bila perannya kosong);
+  kosong = "Tidak ada produk yang cocok / belum berpasangan." Setelah dipilih, kolom menampilkan nama dengan tombol X
+  "Batal pilih". Aturan kandidat sama dengan web: aktif, bukan produk ini, belum berpasangan dan belum diklaim, jenis lawan.
+- Memilih Outdoor untuk Indoor yang sudah berharga: harga lama pindah ke Harga Indoor Satuan bila kosong, Harga Jual
+  dikosongkan, dan pesan "Isi Harga Jual Paket (1 unit lengkap). Harga lama Indoor dipindah ke Harga Indoor Satuan.";
+  Batal pilih mengembalikannya.
+
+### 10.4 Stok awal (tambah saja)
+
+- Split: Stok awal Indoor + Stok awal Outdoor; lainnya: Stok awal. Kolom Modal ("Modal Paket (Indoor + Outdoor)" / "Modal",
+  keterangan "Boleh kosong atau 0. Kosong = modal diisi nanti di Modal Barang.") muncul hanya bila jumlah total > 0.
+- Peringatan merah di bawah Modal, BUKAN dialog (sama dengan web): "Modal sama/lebih besar dari harga jual - tetap bisa
+  disimpan, cek lagi angkanya." Ini MENGGANTI dialog konfirmasi form lama.
+- Validasi web: bilangan bulat >= 0 ("Stok awal harus bilangan bulat (boleh kosong/0)."); Split dengan Outdoor > 0 wajib
+  Indoor >= 1 ("Stok awal Indoor minimal 1 kalau ada stok awal Outdoor (modal paket nempel di Indoor).").
+
+### 10.5 Simpan (urutan panggilan persis web)
+
+- Isi dasar: `name`, `brand`/`model`/`type`/`category`/`warranty`/`description` (dibuang bila kosong), `pk`/`btu`/`watt`
+  (dibuang bila kosong), `inverter`, `sellPrice`, `priceInstaller`/`priceSingle`/`priceReseller` (kosong = `null`).
+- Tambah Indoor/Outdoor tunggal: `POST /products {...dasar, acRole}`. Tambah Split: `POST /products` Outdoor
+  `{name, sellPrice: 0, priceSingle, acRole: 'outdoor'}`, lalu `POST /products {...dasar, pairedProductId}`. Gagal di
+  langkah kedua: Outdoor dinonaktifkan (`PATCH {active:false}`) dengan dua pesan web (berhasil / gagal dinonaktifkan).
+- Stok awal sesudah produk ada: `POST /stock/in` dengan `note: 'Stok awal'`, `confirmOverride: true`, `buyPrice` hanya bila
+  diisi, Split memakai `pairMode: 'lengkap'`, `outdoorRefId`, `outdoorQty`. Gagal: "Produk kebuat, tapi stok awal gagal
+  disimpan (...). Isi lewat halaman detail produk." dan form tetap ditutup (produk tidak dibuat dua kali).
+- Edit: (a) Outdoor dipilih = `pairedProductId` ke Outdoor itu; (b) Nama Outdoor terisi + sudah berpasangan =
+  `PATCH` Outdoor `{name, priceSingle}`; (c) Nama Outdoor terisi + belum berpasangan = `POST` Outdoor baru
+  `{name, sellPrice: 0, priceSingle}` lalu dipasangkan; kemudian `PATCH /products/:id {...dasar, active, pairedProductId?,
+  acRole?}` (`acRole` hanya untuk produk yang bisa diubah perannya dan tidak sedang dipasangkan; Belum ditentukan = `null`).
+  Sisi Outdoor: sesudahnya `PATCH` Indoor terpilih `{pairedProductId: <produk ini>}`; gagal = "Perubahan produk tersimpan,
+  tapi pairing gagal: ...". Outdoor baru di (c) yang tertinggal karena PATCH gagal ikut dinonaktifkan seperti di atas.
+- Pesan berhasil web: "Produk ditambahkan." / "Produk diperbarui." / "Tersimpan, menunggu harga dari admin." (produk baru
+  yang tersimpan nonaktif), "Stok awal tersimpan - QR tiap unit bisa dicetak dari halaman detail produk.", dan tanpa stok
+  awal "Ketuk kartu "<nama>" di daftar buat isi stok pertamanya." (web: "Klik baris ... di tabel"; diganti karena di HP
+  daftarnya kartu). Pesan yang muncul bersamaan digabung dalam satu SnackBar supaya tidak antre bergantian.
+- Sesudah tersimpan: kembali ke layar asal (`pop`), daftar Produk AC, detail produk, dan ringkasan stok dimuat ulang.
+  Gagal simpan: pesan galat server, form tetap terbuka.
+
+### 10.6 Berkas
+
+- Ditulis ulang: `lib/features/master/product/product_form_screen.dart` (layar dan state).
+- Baru: `lib/features/master/product/form/product_form_logic.dart` (fungsi murni: `composeName`, isi dasar, validasi stok
+  awal, kandidat pasangan, label; mudah dites), `lib/features/master/product/form/pair_picker.dart` (kolom + lembar pilih).
+- Panggilan API lewat seam yang sudah ada `productDetailApiProvider` (method, path, body), sehingga tes cukup satu server
+  palsu. `productRepositoryProvider`/`productToNestBody` tidak dipakai form lagi tetapi tidak dihapus (daftar masih memakai
+  repositori untuk memuat).
+- `app_router.dart`: rute edit memberi `productId` (tetap menerima `extra` lama tanpa memakainya).
+- Tes: `test/features/master/product_form_screen_test.dart` ditulis ulang; kasus produk di `gudang_add_test.dart`
+  disesuaikan; harness golden `test/product_form_preview_golden.dart` (PNG tidak di-commit).
+
+### 10.7 Pembuktian
+
+- Tes widget: nama otomatis dan berhenti setelah diketik; wajib Nama/Harga Jual; tiga Jenis Input dengan urutan dan isi
+  kiriman persis 10.5; Outdoor tertinggal dinonaktifkan; stok awal (kosong, 0, terisi, Split, aturan Indoor >= 1,
+  peringatan modal tanpa dialog, gagal tidak membuat produk ganda); Edit berpasangan (PATCH Outdoor), pilih Outdoor (harga
+  pindah lalu kembali saat batal), buat Outdoor baru, sisi Outdoor memilih Indoor, Peran Unit, Produk aktif; admin dan
+  gudang sama.
+- Golden 390 px: Tambah Indoor, Tambah Split dengan stok awal, Edit berpasangan, Edit dengan lembar pilih pasangan; diperiksa
+  Dennis.
 - `flutter analyze` tanpa warning/error baru; seluruh `flutter test` lulus. Tanpa rilis APK.

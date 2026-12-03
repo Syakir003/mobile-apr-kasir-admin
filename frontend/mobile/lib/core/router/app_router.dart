@@ -9,7 +9,6 @@ import '../../data/models/app_user.dart';
 import '../../data/models/installation_package.dart';
 import '../../data/models/managed_user.dart';
 import '../../data/models/member.dart';
-import '../../data/models/product.dart';
 import '../../data/models/service_item.dart';
 import '../../data/models/sparepart.dart';
 import '../../data/repositories/auth_repository.dart';
@@ -151,7 +150,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               ),
               GoRoute(
                 path: ':id/edit',
-                builder: (_, state) => _perItem(state, ProductFormScreen(initial: state.extra as Product?)),
+                builder: (_, state) => _perItem(state, ProductFormScreen(productId: state.pathParameters['id'])),
               ),
               // Halaman detail Produk AC (Langkah 2): batch, unit, barang masuk, modal, label.
               GoRoute(

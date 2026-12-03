@@ -1,9 +1,9 @@
 import 'package:epos_ac/core/router/app_router.dart';
 import 'package:epos_ac/core/router/redirect.dart';
 import 'package:epos_ac/data/models/app_user.dart';
-import 'package:epos_ac/data/models/product.dart';
 import 'package:epos_ac/data/models/sparepart.dart';
 import 'package:epos_ac/features/master/master_providers.dart';
+import 'package:epos_ac/features/master/product/detail/product_detail_data.dart';
 import 'package:epos_ac/features/master/product/product_form_screen.dart';
 import 'package:epos_ac/features/master/sparepart/sparepart_form_screen.dart';
 import 'package:epos_ac/features/stock/stock_providers.dart';
@@ -48,36 +48,32 @@ void main() {
     expect(redirect('/spareparts/s1/edit'), '/');
   });
 
-  testWidgets('produk: gudang mengisi harga jual dan modal seperti admin, stok awal membawa buyPrice', (tester) async {
-    final repo = FakeCrudRepository<Product>();
-    addTearDown(repo.dispose);
-    final sent = <Map<String, dynamic>>[];
+  testWidgets('produk: gudang memakai form yang sama dengan admin (harga jual, modal, stok awal)', (tester) async {
+    final sent = <(String, String, Object?)>[];
     await _pump(tester, const ProductFormScreen(), [
-      productRepositoryProvider.overrideWithValue(repo),
-      stockInCallerProvider.overrideWithValue((p) async {
-        sent.add(p);
-        return (needsConfirm: false, warnings: const <String>[]);
+      productDetailApiProvider.overrideWithValue((method, path, [body]) async {
+        sent.add((method, path, body));
+        return method == 'POST' && path == '/products' ? {'id': 'p9', 'active': true} : <String, dynamic>{};
       }),
     ]);
     expect(find.byKey(const Key('sellPrice')), findsOneWidget);
-    expect(find.byKey(const Key('buyPrice')), findsOneWidget);
-    expect(find.byKey(const Key('active')), findsOneWidget);
     await _type(tester, 'name', 'AC Baru');
-    await _type(tester, 'brand', 'Daikin');
-    await _type(tester, 'type', 'FTV');
-    await _type(tester, 'pk', '1');
     await _type(tester, 'sellPrice', '5000000');
     await _type(tester, 'description', 'hemat');
     await _type(tester, 'stock', '2');
+    await tester.pump();
     await _type(tester, 'buyPrice', '4000000');
     await tester.tap(find.byKey(const Key('submit')));
     await tester.pumpAndSettle();
 
-    expect(repo.created.single.sellPrice, 5000000);
-    expect(repo.updated.length, 1); // deskripsi lewat PATCH (POST tidak menerimanya), sama dengan admin
-    expect(sent.single['buyPrice'], 4000000);
-    expect(sent.single['qty'], 2);
-    expect(find.text('Produk tersimpan.'), findsOneWidget);
+    expect(sent.map((c) => '${c.$1} ${c.$2}'), ['POST /products', 'POST /stock/in']);
+    final product = sent.first.$3 as Map;
+    expect(product['sellPrice'], 5000000);
+    expect(product['description'], 'hemat');
+    final stockIn = sent.last.$3 as Map;
+    expect(stockIn['buyPrice'], 4000000);
+    expect(stockIn['qty'], 2);
+    expect(find.textContaining('Produk ditambahkan.'), findsOneWidget);
     expect(find.textContaining('menunggu harga'), findsNothing);
   });
 
