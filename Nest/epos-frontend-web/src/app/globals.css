@@ -315,6 +315,10 @@
     display: block;
     text-align: center;
   }
+  /* Sel kosong (tanpa teks dan tanpa elemen anak) tidak ditampilkan di kartu: labelnya saja tidak ada gunanya dibaca. */
+  [data-slot="table-container"]:not([data-keep-table]) tbody td:empty {
+    display: none;
+  }
   [data-slot="table-container"]:not([data-keep-table]) tbody td * {
     white-space: normal;
     min-width: 0;

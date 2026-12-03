@@ -461,6 +461,7 @@ export function ProductDetailClient({ productId, isAdmin }: { productId: string;
                                 {b.supplierName || '-'}
                               </TableCell>
                               <TableCell className="align-top" rowSpan={group.length}>
+                                <div>
                                 {!isAdmin || (isPackageGroup && !group.some((x) => x.unitRole === 'indoor'))
                                   ? '-'
                                   : formatModal(modalBatch.buyPrice)}
@@ -479,6 +480,7 @@ export function ProductDetailClient({ productId, isAdmin }: { productId: string;
                                       {modalBatch.buyPrice === null ? 'Isi modal' : 'Ubah modal'}
                                     </Link>
                                   )}
+                                </div>
                               </TableCell>
                             </>
                           )}

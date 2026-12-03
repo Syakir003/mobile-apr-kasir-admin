@@ -8,8 +8,9 @@ import { cn } from '@/lib/utils';
  * Tabel data. Di layar HP (<768px) tabel otomatis tampil sebagai kartu per
  * baris (CSS di globals.css, `[data-slot=table-container]`): header kolom
  * disembunyikan dan tiap sel diberi label dari teks header-nya lewat atribut
- * `data-label` yang dipasang di sini. Ingin tetap berupa tabel yang bisa
- * digeser horizontal di HP? Beri prop `keepTable`.
+ * `data-label` yang dipasang di sini. Label dipetakan menurut kolom sebenarnya,
+ * jadi sel `rowSpan` tidak menggeser label baris berikutnya. Ingin tetap berupa
+ * tabel yang bisa digeser horizontal di HP? Beri prop `keepTable`.
  */
 function Table({
   className,
@@ -25,12 +26,22 @@ function Table({
       const heads = Array.from(table.querySelectorAll('thead th')).map(
         (th) => th.textContent?.trim() ?? '',
       );
+      // held[c] = berapa baris lagi kolom c masih ditempati sel rowSpan dari baris di atasnya. Tanpa ini, baris
+      // yang selnya "hilang" karena rowSpan memetakan label menurut urutan sel, bukan menurut kolom sebenarnya.
+      let held: number[] = [];
       table.querySelectorAll('tbody tr').forEach((tr) => {
-        Array.from(tr.children).forEach((cell, i) => {
-          const label = heads[i];
+        const nextHeld = Array.from(held, (n) => Math.max(0, (n ?? 0) - 1));
+        let col = 0;
+        Array.from(tr.children).forEach((cell) => {
+          while ((held[col] ?? 0) > 0) col += 1;
+          const { colSpan, rowSpan } = cell as HTMLTableCellElement;
+          const label = heads[col];
           if (cell.getAttribute('colspan') || !label) cell.removeAttribute('data-label');
           else if (cell.getAttribute('data-label') !== label) cell.setAttribute('data-label', label);
+          if (rowSpan > 1) for (let c = col; c < col + colSpan; c += 1) nextHeld[c] = rowSpan - 1;
+          col += colSpan;
         });
+        held = nextHeld;
       });
     };
     apply();
