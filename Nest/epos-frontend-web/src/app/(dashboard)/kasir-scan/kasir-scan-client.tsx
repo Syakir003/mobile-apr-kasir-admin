@@ -10,6 +10,8 @@ import { formatDate } from '@/lib/format';
 import { BarcodeScanner } from '@/components/barcode-scanner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Dialog,
@@ -66,6 +68,8 @@ export function KasirScanClient() {
   const [selectedInvoiceId, setSelectedInvoiceId] = React.useState<string | null>(null);
   const [lastScan, setLastScan] = React.useState<LastScan | null>(null);
   const [manualLine, setManualLine] = React.useState<FulfillmentLine | null>(null);
+  const [manualPassword, setManualPassword] = React.useState('');
+  const [manualError, setManualError] = React.useState<string | null>(null);
   const queryClient = useQueryClient();
 
   const pendingQuery = useQuery({
@@ -103,20 +107,37 @@ export function KasirScanClient() {
     },
   });
 
+  function closeManual() {
+    setManualLine(null);
+    setManualPassword('');
+    setManualError(null);
+  }
+
   const manualMutation = useMutation({
-    mutationFn: (refId: string) =>
-      apiClient.post<FulfillResult>('/kasir-scan/manual-fulfill', { invoiceId: selectedInvoiceId, refId }),
+    mutationFn: (v: { refId: string; password: string }) =>
+      apiClient.post<FulfillResult>('/kasir-scan/manual-fulfill', {
+        invoiceId: selectedInvoiceId,
+        refId: v.refId,
+        password: v.password,
+      }),
     onSuccess: (res) => {
       setLastScan({
         ok: true,
         text: `${res?.unitCode ?? 'Unit'}${res?.productName ? ` · ${res.productName}` : ''}${roleSuffix(res?.acRole)} ditandai keluar (manual)`,
       });
-      setManualLine(null);
+      closeManual();
       refreshAfterFulfill();
     },
     onError: (err) => {
-      toast.error(err instanceof ApiError ? err.message : 'Gagal menandai manual');
-      setManualLine(null);
+      const message = err instanceof ApiError ? err.message : 'Gagal menandai manual';
+      // Password salah: dialog tetap terbuka supaya bisa langsung diulang.
+      if (message === 'Password salah') {
+        setManualError(message);
+        setManualPassword('');
+        return;
+      }
+      toast.error(message);
+      closeManual();
     },
   });
 
@@ -306,26 +327,53 @@ export function KasirScanClient() {
         ))}
       </div>
 
-      <Dialog open={!!manualLine} onOpenChange={(open) => !open && setManualLine(null)}>
+      <Dialog open={!!manualLine} onOpenChange={(open) => !open && closeManual()}>
         <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Tandai 1 unit keluar tanpa scan?</DialogTitle>
-            <DialogDescription>
-              {manualLine?.productName}. Sistem mengambil 1 unit yang dijatah paling lama. Gunakan hanya kalau QR
-              rusak atau tidak terbaca.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setManualLine(null)}>
-              Batal
-            </Button>
-            <Button
-              disabled={manualMutation.isPending}
-              onClick={() => manualLine && manualMutation.mutate(manualLine.refId)}
-            >
-              Tandai keluar
-            </Button>
-          </DialogFooter>
+          <form
+            className="grid gap-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!manualLine || !manualPassword) return;
+              manualMutation.mutate({ refId: manualLine.refId, password: manualPassword });
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>Tandai 1 unit keluar tanpa scan?</DialogTitle>
+              <DialogDescription>
+                {manualLine?.productName}. Sistem mengambil 1 unit yang dijatah paling lama. Masukkan password akun
+                Anda sebagai pengganti scan barcode.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-2">
+              <Label htmlFor="manual-password">Password akun Anda</Label>
+              <Input
+                id="manual-password"
+                type="password"
+                autoComplete="current-password"
+                autoFocus
+                value={manualPassword}
+                onChange={(e) => {
+                  setManualPassword(e.target.value);
+                  setManualError(null);
+                }}
+                aria-invalid={!!manualError}
+                aria-describedby={manualError ? 'manual-password-error' : undefined}
+              />
+              {manualError && (
+                <p id="manual-password-error" role="alert" className="text-sm text-destructive">
+                  {manualError}
+                </p>
+              )}
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={closeManual}>
+                Batal
+              </Button>
+              <Button type="submit" disabled={manualMutation.isPending || !manualPassword}>
+                Tandai keluar
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

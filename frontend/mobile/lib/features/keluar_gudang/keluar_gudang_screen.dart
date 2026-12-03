@@ -12,6 +12,107 @@ import '../../core/widgets/app_skeleton.dart';
 import '../../core/widgets/status_badge.dart';
 import 'keluar_gudang_providers.dart';
 
+/// Konfirmasi "tandai keluar tanpa scan": wajib password akun yang login.
+/// Menutup dengan [FulfillResult] kalau berhasil, null kalau dibatalkan.
+class _ManualPasswordDialog extends ConsumerStatefulWidget {
+  const _ManualPasswordDialog({required this.invoiceId, required this.line});
+
+  final String invoiceId;
+  final FulfillmentLine line;
+
+  @override
+  ConsumerState<_ManualPasswordDialog> createState() =>
+      _ManualPasswordDialogState();
+}
+
+class _ManualPasswordDialogState extends ConsumerState<_ManualPasswordDialog> {
+  final _password = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final password = _password.text;
+    if (_busy) return;
+    if (password.isEmpty) {
+      setState(() => _error = 'Password wajib diisi');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final res = await ref
+          .read(keluarGudangApiProvider)
+          .manual(widget.invoiceId, widget.line.refId, password);
+      if (mounted) Navigator.pop(context, res);
+    } catch (e) {
+      if (!mounted) return;
+      _password.clear();
+      setState(() {
+        _busy = false;
+        _error = errorMessage(e);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Tandai 1 unit keluar tanpa scan?'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${widget.line.productName}. Sistem mengambil 1 unit yang dijatah '
+              'paling lama. Masukkan password akun Anda sebagai pengganti scan '
+              'barcode.',
+            ),
+            const SizedBox(height: 16),
+            AppPasswordField(
+              key: const Key('manual-password'),
+              label: 'Password akun Anda',
+              controller: _password,
+              enabled: !_busy,
+              textInputAction: TextInputAction.done,
+              onFieldSubmitted: (_) => _submit(),
+              autofillHints: const [AutofillHints.password],
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _error!,
+                key: const Key('manual-error'),
+                style: TextStyle(
+                    color: Theme.of(context).colorScheme.error, fontSize: 13),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.pop(context),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          key: const Key('manual-confirm'),
+          onPressed: _busy ? null : _submit,
+          child: const Text('Tandai keluar'),
+        ),
+      ],
+    );
+  }
+}
+
 /// Daftar invoice yang unitnya sudah dijatah kasir tapi belum keluar gudang.
 class KeluarGudangScreen extends ConsumerWidget {
   const KeluarGudangScreen({super.key});
@@ -162,35 +263,18 @@ class _KeluarGudangDetailScreenState
   }
 
   Future<void> _confirmManual(FulfillmentLine line) async {
-    final ok = await showDialog<bool>(
+    if (_busy) return;
+    // Dialog sendiri yang memanggil API supaya password salah bisa langsung
+    // diulang tanpa menutup dialog.
+    final res = await showDialog<FulfillResult>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Tandai 1 unit keluar tanpa scan?'),
-        content: Text(
-          '${line.productName}. Sistem mengambil 1 unit yang dijatah paling '
-          'lama. Gunakan hanya kalau QR rusak atau tidak terbaca.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            key: const Key('manual-confirm'),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Tandai keluar'),
-          ),
-        ],
-      ),
+      builder: (ctx) =>
+          _ManualPasswordDialog(invoiceId: widget.invoiceId, line: line),
     );
-    if (ok == true) {
-      await _run(
-        () => ref
-            .read(keluarGudangApiProvider)
-            .manual(widget.invoiceId, line.refId),
-        manual: true,
-      );
-    }
+    if (res == null || !mounted) return;
+    setState(() =>
+        _result = (ok: true, text: res.message(manual: true), sub: res.swapNote));
+    _refresh();
   }
 
   @override

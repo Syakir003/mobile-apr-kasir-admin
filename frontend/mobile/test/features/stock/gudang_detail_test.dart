@@ -219,19 +219,24 @@ void main() {
     });
   });
 
-  testWidgets('Edit AC: kurangi dengan konfirmasi lalu tampil label yang dicabut', (tester) async {
+  testWidgets('Edit AC: kurangi wajib alasan, konfirmasi, lalu tampil label yang dicabut', (tester) async {
     final log = await _pump(tester, row: _acRow, rows: _acPair);
     await _tap(tester, 'detail-edit');
     expect(find.byKey(const Key('edit-sku')), findsNothing);
     expect(find.textContaining('1 unit sudah dipesan'), findsOneWidget);
     await _type(tester, 'edit-qty', '2');
+    expect(tester.widget<FilledButton>(find.byKey(const Key('edit-save'))).onPressed, isNull,
+        reason: 'alasan belum dipilih');
+    await tester.ensureVisible(find.byKey(const Key('opname-reason-rusak')));
+    await _tap(tester, 'opname-reason-rusak');
+    await tester.ensureVisible(find.byKey(const Key('edit-save')));
     await _tap(tester, 'edit-save');
     expect(log.stock, isEmpty); // menunggu konfirmasi
     await tester.tap(find.text('Ya, kurangi'));
     await tester.pumpAndSettle();
     expect(log.stock.single, {
       'items': [
-        {'kind': 'product', 'refId': 'in', 'physicalQty': 2},
+        {'kind': 'product', 'refId': 'in', 'physicalQty': 2, 'reductionReason': 'rusak'},
       ],
     });
     expect(find.textContaining('PRD-0001-U0003'), findsOneWidget);

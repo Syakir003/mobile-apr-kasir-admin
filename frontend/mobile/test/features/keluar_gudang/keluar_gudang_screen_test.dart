@@ -46,8 +46,13 @@ class _FakeApi extends KeluarGudangApi {
         unitCode: 'PRD-0001-U0007', productName: 'AC Daikin 1 PK', acRole: 'indoor');
   }
 
+  final passwords = <String>[];
+
   @override
-  Future<FulfillResult> manual(String invoiceId, String refId) async {
+  Future<FulfillResult> manual(
+      String invoiceId, String refId, String password) async {
+    passwords.add(password);
+    if (password != 'rahasia') throw Exception('Password salah');
     manuals.add(refId);
     return const FulfillResult(unitCode: 'PRD-0001-U0001');
   }
@@ -158,7 +163,7 @@ void main() {
     expect(find.text('Unit ini udah pernah dikeluarkan'), findsOneWidget);
   });
 
-  testWidgets('detail: tandai manual butuh konfirmasi', (tester) async {
+  testWidgets('detail: tandai manual wajib password akun', (tester) async {
     final api = _FakeApi();
     await tester.pumpWidget(_wrap(
         const KeluarGudangDetailScreen(invoiceId: 'inv1', showCamera: false), api));
@@ -168,9 +173,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.manuals, isEmpty, reason: 'belum dikonfirmasi');
 
+    // Kosong: tidak memanggil API.
+    await tester.tap(find.byKey(const Key('manual-confirm')));
+    await tester.pumpAndSettle();
+    expect(api.passwords, isEmpty);
+    expect(find.text('Password wajib diisi'), findsOneWidget);
+
+    // Salah: dialog tetap terbuka dengan pesan galat.
+    await tester.enterText(
+        find.descendant(
+            of: find.byKey(const Key('manual-password')),
+            matching: find.byType(TextField)),
+        'salah');
+    await tester.tap(find.byKey(const Key('manual-confirm')));
+    await tester.pumpAndSettle();
+    expect(api.manuals, isEmpty);
+    expect(find.text('Password salah'), findsOneWidget);
+    expect(find.byKey(const Key('manual-confirm')), findsOneWidget);
+
+    // Benar: unit keluar, dialog tertutup.
+    await tester.enterText(
+        find.descendant(
+            of: find.byKey(const Key('manual-password')),
+            matching: find.byType(TextField)),
+        'rahasia');
     await tester.tap(find.byKey(const Key('manual-confirm')));
     await tester.pumpAndSettle();
     expect(api.manuals, ['r1']);
+    expect(find.byKey(const Key('manual-confirm')), findsNothing);
     expect(find.textContaining('ditandai keluar (manual)'), findsOneWidget);
   });
 

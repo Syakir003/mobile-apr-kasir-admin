@@ -7,10 +7,11 @@ import '../../core/utils/num_parse.dart';
 import '../../core/widgets/form_field.dart';
 import '../../data/models/product.dart' show kProductCategories;
 import '../master/master_providers.dart';
-import 'product_opname.dart' show productOpnameCallerProvider, productReservedProvider;
+import 'product_opname.dart' show ReductionReasonPicker, productOpnameCallerProvider, productReservedProvider;
 import 'receive_providers.dart';
 import 'receive_screen.dart' show ReceiveFields, ReceivedLabelButton;
 import 'stock_opname_screen.dart';
+import 'stock_providers.dart' show opnameReductionReasons;
 
 // Dua layar gudang dari detail barang: Barang Masuk dan Edit. Keduanya menutup diri sesudah selesai.
 
@@ -95,9 +96,18 @@ class _GudangEditScreenState extends ConsumerState<GudangEditScreen> {
   final _batches = <String, ({TextEditingController field, num initial})>{};
   bool _busy = false;
 
+  /// Produk AC yang dikurangi: alasan wajib, catatan opsional (2026-12).
+  String? _reason;
+  final _note = TextEditingController();
+
+  bool get _productReduce {
+    final qty = _parse(_qty);
+    return _isProduct && qty != null && qty < _initialQty;
+  }
+
   @override
   void dispose() {
-    for (final c in [_name, _sku, _category, _qty, for (final b in _batches.values) b.field]) {
+    for (final c in [_name, _sku, _category, _qty, _note, for (final b in _batches.values) b.field]) {
       c.dispose();
     }
     super.dispose();
@@ -114,7 +124,8 @@ class _GudangEditScreenState extends ConsumerState<GudangEditScreen> {
     final qty = _parse(_qty);
     if (qty == null) return false;
     // Unit AC bulat, dan hanya bisa dikurangi di sini (menambah butuh label).
-    return !_isProduct || (qty == qty.truncate() && qty <= _initialQty);
+    if (!_isProduct) return true;
+    return qty == qty.truncate() && qty <= _initialQty && (qty == _initialQty || _reason != null);
   }
 
   Map<String, dynamic> get _identity => {
@@ -144,7 +155,8 @@ class _GudangEditScreenState extends ConsumerState<GudangEditScreen> {
         builder: (ctx) => AlertDialog(
           title: const Text('Kurangi stok AC?'),
           content: Text('Stok dari ${_n(_initialQty)} menjadi ${_n(target)} unit. '
-              '${_n(_initialQty - target)} unit yang paling baru masuk dihapus.'),
+              '${_n(_initialQty - target)} unit yang paling baru masuk dihapus. '
+              'Alasan: ${opnameReductionReasons[_reason]}.'),
           actions: [
             TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Batal')),
             FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Ya, kurangi')),
@@ -183,7 +195,13 @@ class _GudangEditScreenState extends ConsumerState<GudangEditScreen> {
       if (reduce) {
         final removed = await ref.read(productOpnameCallerProvider)({
           'items': [
-            {'kind': 'product', 'refId': widget.id, 'physicalQty': qty.toInt()},
+            {
+              'kind': 'product',
+              'refId': widget.id,
+              'physicalQty': qty.toInt(),
+              'reductionReason': _reason,
+              if (_note.text.trim().isNotEmpty) 'reductionNote': _note.text.trim(),
+            },
           ],
         });
         if (mounted && removed.isNotEmpty) await _showRemoved(removed);
@@ -257,6 +275,16 @@ class _GudangEditScreenState extends ConsumerState<GudangEditScreen> {
       if (_isProduct && qty != null && qty > _initialQty)
         const Text('Menambah unit lewat Barang Masuk supaya dapat label.',
             style: TextStyle(color: AppColors.danger)),
+      if (_productReduce) ...[
+        Text('${_n(_initialQty - qty!)} unit yang paling baru masuk akan dihapus.'),
+        const SizedBox(height: 12),
+        ReductionReasonPicker(
+          reason: _reason,
+          note: _note,
+          enabled: !_busy,
+          onChanged: (r) => setState(() => _reason = r),
+        ),
+      ],
     ];
   }
 

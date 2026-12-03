@@ -24,6 +24,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { PanelTitle, panelClass } from '@/components/ui/panel';
+import { OPNAME_REDUCTION_REASONS } from './product-opname';
 import { ErrorBlock, LoadingBlock } from '@/components/query-state';
 
 // Log histori semua mutasi stok (barang masuk, penjualan, opname, pemakaian
@@ -71,6 +72,9 @@ interface StockMovement {
   name: string;
   qtyChange: string;
   reason: string;
+  /** Opname Produk AC yang berkurang: alasan pengurangan & catatan opsional. */
+  reasonDetail?: string | null;
+  note?: string | null;
   transactionId: string | null;
   itemCostId: string | null;
   createdById: string;
@@ -182,6 +186,13 @@ export function RiwayatTab() {
                       <TableCell className="font-medium">{m.name}</TableCell>
                       <TableCell>
                         <Badge variant="outline">{reasonLabel(m.reason)}</Badge>
+                        {m.reasonDetail && (
+                          <span className="ml-2 text-sm">
+                            {OPNAME_REDUCTION_REASONS[m.reasonDetail as keyof typeof OPNAME_REDUCTION_REASONS] ??
+                              m.reasonDetail}
+                          </span>
+                        )}
+                        {m.note && <p className="mt-1 text-xs text-muted-foreground">{m.note}</p>}
                       </TableCell>
                       <TableCell
                         className={`text-right font-medium ${

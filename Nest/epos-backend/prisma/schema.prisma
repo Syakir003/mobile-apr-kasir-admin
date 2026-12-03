@@ -1142,6 +1142,11 @@ model StockMovement {
   // (laporan stok) buat gabung 2 baris ini jadi 1 baris "Unit [nama
   // pasangan]" — TIDAK dipakai logic Point 2 sendiri selain nulis nilainya.
   pairGroupId   String?  @map("pair_group_id")
+  // BARU (2026-12) — alasan pengurangan stok Produk AC lewat opname
+  // ('salah_input' | 'hilang' | 'rusak' | 'retur_supplier' | 'lainnya') dan
+  // catatan opsional. `reason` tetap 'opname'. Null di baris lain.
+  reasonDetail  String?  @map("reason_detail")
+  note          String?
   createdById   String   @map("created_by")
   createdBy     User     @relation("StockCreatedBy", fields: [createdById], references: [id])
   createdAt     DateTime @default(now()) @map("created_at")

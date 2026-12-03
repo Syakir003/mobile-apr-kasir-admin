@@ -7,6 +7,7 @@ import { CountersService } from '../counters/counters.service';
 import { StockInDto } from './dto/stock-in.dto';
 import { StockOpnameDto, OpnameItemDto } from './dto/stock-opname.dto';
 import { AdjustStockDto } from './dto/adjust-stock.dto';
+import type { OpnameReductionReason } from './opname-reason';
 import { StockMovementsQueryDto } from './dto/stock-movements-query.dto';
 import { checkBelowCost } from '../common/below-cost.util';
 import { ConfirmationRequiredException } from '../common/exceptions/confirmation-required.exception';
@@ -460,11 +461,11 @@ export class StockService {
    */
   private async opnameProduct(
     tx: Prisma.TransactionClient,
-    refId: string,
-    physicalQty: number,
+    item: OpnameItemDto,
     note: string | undefined,
     actorId: string,
   ) {
+    const { refId, physicalQty } = item;
     if (!Number.isInteger(physicalQty)) throw new BadRequestException('Jumlah unit AC harus bilangan bulat');
     const [product] = await tx.$queryRawUnsafe<{ name: string }[]>(`SELECT name FROM products WHERE id = $1`, refId);
     if (!product) throw new BadRequestException(`Produk ${refId} tidak ditemukan`);
@@ -487,6 +488,12 @@ export class StockService {
       );
     }
     if (delta === 0) return { ...result, removedUnits: [] as string[] };
+    // Setiap pengurangan stok AC wajib beralasan (2026-12); catatan opsional.
+    const reductionReason = item.reductionReason;
+    if (!reductionReason) {
+      throw new BadRequestException(`${product.name}: pilih alasan pengurangan stok`);
+    }
+    const reductionNote = item.reductionNote?.trim() || null;
 
     const removed = units.slice(physicalQty);
     const removedUnits = removed.map((u) => u.unit_code);
@@ -505,6 +512,8 @@ export class StockService {
           name: product.name,
           qtyChange: -qty,
           reason: 'opname',
+          reasonDetail: reductionReason,
+          note: reductionNote,
           itemCostId,
           createdById: actorId,
         },
@@ -515,10 +524,20 @@ export class StockService {
         actorUid: actorId,
         action: 'stock.opname',
         target: refId,
-        detail: { kind: 'product', name: product.name, systemQty, physicalQty, delta, removedUnits, note: note ?? null },
+        detail: {
+          kind: 'product',
+          name: product.name,
+          systemQty,
+          physicalQty,
+          delta,
+          removedUnits,
+          reductionReason,
+          reductionNote,
+          note: note ?? null,
+        },
       },
     });
-    return { ...result, removedUnits };
+    return { ...result, removedUnits, reductionReason, reductionNote };
   }
 
   /** Stock opname: koreksi stok LANGSUNG ke angka fisik.
@@ -547,11 +566,14 @@ export class StockService {
         delta: number;
         /** Produk AC: kode unit yang ditandai 'dihapus' (labelnya perlu dicabut). */
         removedUnits?: string[];
+        /** Produk AC yang berkurang: alasan & catatan pengurangan. */
+        reductionReason?: OpnameReductionReason;
+        reductionNote?: string | null;
       }> = [];
 
       for (const item of sorted) {
         if (item.kind === 'product') {
-          results.push(await this.opnameProduct(tx, item.refId, item.physicalQty, dto.note, actorId));
+          results.push(await this.opnameProduct(tx, item, dto.note, actorId));
           continue;
         }
 
