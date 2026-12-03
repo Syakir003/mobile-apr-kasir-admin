@@ -254,6 +254,10 @@ void main() {
 
   testWidgets('teknisi: tab Aktif (ditugaskan + dikerjakan) terbuka duluan, Menunggu Review terpisah, dengan jumlahnya',
       (tester) async {
+    // Layar tinggi supaya keempat kartu tergambar sekaligus.
+    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(_wrap(user: teknisi, jobs: [
       _job(id: 'a', status: JobStatus.assigned, member: 'Andi', orderId: 'o1', type: 'cuci'),
       _job(id: 'b', status: JobStatus.assigned, member: 'Bayu', orderId: 'o2', reviewNote: 'Foto buram'),
@@ -271,11 +275,7 @@ void main() {
             if (find.text(n).evaluate().isNotEmpty) n
         ].join(',');
     expect(names(), 'Andi,Bayu,Citra,Dodi');
-    expect(find.text('LG Dualcool · Cuci AC'), findsOneWidget);
-    expect(find.text('2 unit AC · Cuci AC'), findsOneWidget);
-    expect(find.byKey(const Key('working-tag')), findsNWidgets(2)); // Citra + Dodi
-    expect(find.byKey(const Key('sent-back-tag')), findsOneWidget);
-    expect(find.text('Dikerjakan'), findsNWidgets(2)); // hanya tanda, bukan tab
+    expect(find.byType(JobQueueCard), findsNWidgets(4)); // kartu lama, bukan baris ringkas
     expect(find.descendant(of: find.byKey(const Key('job-tab-aktif')), matching: find.text('4')), findsOneWidget);
     expect(find.descendant(of: find.byKey(const Key('job-tab-review')), matching: find.text('1')), findsOneWidget);
 
@@ -289,7 +289,6 @@ void main() {
       _job(id: 'a', status: JobStatus.assigned, scheduledDate: DateTime.now()),
     ]));
     await tester.pumpAndSettle();
-    expect(find.text('Hari ini'), findsOneWidget); // jadwal ringkas di kanan baris
     expect(find.byKey(const Key('job-sort-nearest')), findsOneWidget);
     expect(find.text('Besok'), findsOneWidget); // chip filter hari
 

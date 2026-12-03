@@ -388,10 +388,7 @@ class _JobListScreenState extends ConsumerState<JobListScreen> {
                 return ListView.separated(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                   itemCount: rows.length + firstRow,
-                  // Teknisi: baris ringkas dalam satu panel, dipisah garis tipis; admin/kasir: kartu berjarak.
-                  separatorBuilder: (_, i) => isTeknisi && i >= firstRow
-                      ? const Divider(height: 1, thickness: 1, color: AppColors.slate100)
-                      : const SizedBox(height: 10),
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
                   itemBuilder: (_, i) {
                     // Jumlah job pada daftar (seperti lencana "Daftar Job" di web) + tombol Reset saat ada filter.
                     if (i == 0) {
@@ -416,16 +413,6 @@ class _JobListScreenState extends ConsumerState<JobListScreen> {
                     if (header != null && i == 1) return header;
                     final row = rows[i - firstRow];
                     final d = distances[row];
-                    if (isTeknisi) {
-                      return TeknisiJobRow(
-                        group: row,
-                        todayKey: _todayKey,
-                        first: i == firstRow,
-                        last: i == rows.length + firstRow - 1,
-                        distance: d,
-                        distanceLoading: _loadingDist,
-                      );
-                    }
                     return JobQueueCard(
                       group: row,
                       showStaff: !isTeknisi,
@@ -650,131 +637,6 @@ class JobCard extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Baris ringkas Job Saya (teknisi): pelanggan, unit dan jenis, lokasi, jadwal di kanan, dan tanda kecil bila
-/// sedang dikerjakan, dikembalikan admin, atau job komplain. Baris-baris membentuk satu panel putih ([first]/[last] = sudut membulat).
-class TeknisiJobRow extends StatelessWidget {
-  const TeknisiJobRow({
-    super.key,
-    required this.group,
-    required this.todayKey,
-    this.first = false,
-    this.last = false,
-    this.distance,
-    this.distanceLoading = false,
-  });
-
-  final List<TechnicianJob> group;
-  final String todayKey;
-  final bool first;
-  final bool last;
-  final RowDistance? distance;
-  final bool distanceLoading;
-
-  @override
-  Widget build(BuildContext context) {
-    final job = group.first;
-    final many = group.length > 1;
-    final customer = job.memberName.isEmpty ? 'Order servis' : job.memberName;
-    final unit = many ? '${group.length} unit AC' : (job.unitTitle.isEmpty ? 'Unit AC' : job.unitTitle);
-    final locations = rowLocations(group);
-    final location = locations.isEmpty
-        ? ''
-        : '${locations.first}${locations.length > 1 ? ' (+${locations.length - 1} lokasi lain)' : ''}';
-    final scheduled = group.map((j) => j.scheduledDate).whereType<DateTime>().firstOrNull;
-    final today = scheduled != null && dayKey(scheduled) == todayKey;
-    // Dikembalikan admin: catatan review masih ada dan job belum diajukan ulang (diajukan ulang mengosongkannya).
-    final sentBack =
-        group.any((j) => (j.reviewNote ?? '').trim().isNotEmpty && j.status != JobStatus.menungguReview);
-    final complaint = group.any((j) => j.isComplaint);
-    final working = rowStatus(group) == JobStatus.sedangDikerjakan;
-    const radius = Radius.circular(AppRadius.md);
-
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.vertical(top: first ? radius : Radius.zero, bottom: last ? radius : Radius.zero),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => context.push('/jobs/${job.id}'),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(customer,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.slate900)),
-                const SizedBox(height: 2),
-                Text('$unit · ${job.typeLabel}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12, color: AppColors.slate600)),
-                if (location.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Row(children: [
-                    const Icon(Icons.place_outlined, size: 13, color: AppColors.teal700),
-                    const SizedBox(width: 3),
-                    Expanded(
-                      child: Text(location,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12, color: AppColors.slate500)),
-                    ),
-                  ]),
-                ],
-                if (distance != null) ...[
-                  const SizedBox(height: 6),
-                  _DistanceBadge(d: distance!, loading: distanceLoading),
-                ],
-              ]),
-            ),
-            const SizedBox(width: 8),
-            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              Text(scheduleText(scheduled, todayKey),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: today ? AppColors.tealDeep : AppColors.slate700,
-                  )),
-              if (working) ...[
-                const SizedBox(height: 4),
-                const _RowTag('Dikerjakan', key: Key('working-tag'), fg: AppColors.amberInk, bg: AppColors.amberSurface),
-              ],
-              if (sentBack) ...[
-                const SizedBox(height: 4),
-                const _RowTag('Dikembalikan', key: Key('sent-back-tag'), fg: AppColors.dangerInk, bg: AppColors.dangerSurface),
-              ],
-              if (complaint) ...[
-                const SizedBox(height: 4),
-                const _RowTag('Komplain', key: Key('complaint-badge'), fg: AppColors.amberInk, bg: AppColors.amberSurface),
-              ],
-            ]),
-            const Padding(
-              padding: EdgeInsets.only(left: 2, top: 1),
-              child: Icon(Icons.chevron_right, size: 18, color: AppColors.slate400),
-            ),
-          ]),
-        ),
-      ),
-    );
-  }
-}
-
-class _RowTag extends StatelessWidget {
-  const _RowTag(this.text, {super.key, required this.fg, required this.bg});
-
-  final String text;
-  final Color fg;
-  final Color bg;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(6)),
-        child: Text(text, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: fg)),
-      );
 }
 
 /// Baris Antrian Servis (cerminan baris daftar di queue-client.tsx web): "pelanggan · unit", info AC dan lokasi kerja,
