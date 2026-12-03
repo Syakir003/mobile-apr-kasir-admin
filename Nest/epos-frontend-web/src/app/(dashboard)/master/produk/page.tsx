@@ -701,6 +701,8 @@ export default function ProdukPage() {
 
   async function recordInitialStock(productId: string, outdoorId: string | null) {
     if (initialTotalQty === 0) return;
+    // Modal kosong tidak dikirim (disimpan "belum diisi", dilengkapi di Modal Barang); 0 dikirim sebagai 0.
+    const initialBuyPrice = initialStock.buyPrice.trim() === '' ? {} : { buyPrice: Number(initialStock.buyPrice) };
     try {
       if (outdoorId) {
         await apiClient.post('/stock/in', {
@@ -710,7 +712,7 @@ export default function ProdukPage() {
           outdoorQty: initialOutdoorQty,
           pairMode: 'lengkap',
           outdoorRefId: outdoorId,
-          buyPrice: Number(initialStock.buyPrice),
+          ...initialBuyPrice,
           note: 'Stok awal',
           confirmOverride: true,
         });
@@ -719,7 +721,7 @@ export default function ProdukPage() {
           kind: 'product',
           refId: productId,
           qty: initialIndoorQty,
-          buyPrice: Number(initialStock.buyPrice),
+          ...initialBuyPrice,
           note: 'Stok awal',
           confirmOverride: true,
         });
@@ -744,10 +746,6 @@ export default function ProdukPage() {
     }
     if (mode === 'split' && initialOutdoorQty > 0 && initialIndoorQty === 0) {
       toast.error('Stok awal Indoor minimal 1 kalau ada stok awal Outdoor (modal paket nempel di Indoor).');
-      return false;
-    }
-    if (initialTotalQty > 0 && !(Number(initialStock.buyPrice) > 0)) {
-      toast.error(mode === 'split' ? 'Modal paket wajib diisi kalau ada stok awal.' : 'Modal wajib diisi kalau ada stok awal.');
       return false;
     }
     return true;
@@ -1344,6 +1342,9 @@ export default function ProdukPage() {
                         value={initialStock.buyPrice}
                         onChange={(v) => setInitialStock((prev) => ({ ...prev, buyPrice: v }))}
                       />
+                      <p className="text-xs text-muted-foreground">
+                        Boleh kosong atau 0. Kosong = modal diisi nanti di Modal Barang.
+                      </p>
                       {initialBelowCost && (
                         <p className="text-xs text-destructive">
                           Modal sama/lebih besar dari harga jual - tetap bisa disimpan, cek lagi angkanya.

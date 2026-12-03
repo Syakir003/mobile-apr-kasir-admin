@@ -123,6 +123,19 @@ kasir), tes baru `stock` untuk batasan Ubah modal gudang (produk lolos, sparepar
 dialog tambah dengan isian harga, detail dengan modal dan Ubah modal, dan Modal Barang yang hanya berisi baris produk; `npm run lint`
 dan `build` bersih.
 
+### 5.5 Aturan modal: boleh kosong, boleh 0 (keputusan Dennis, 2026-12-03)
+
+Harga modal pada barang masuk **tidak wajib**. Dua keadaan yang berbeda:
+
+- **Kosong** = modal belum diketahui. Tidak dikirim ke server; batch tersimpan dengan `buy_price` NULL ("modal belum diisi"),
+  admin diberi notifikasi "Modal Belum Diisi" bila pengirimnya bukan admin, dan batch muncul di tab "Belum Diisi" pada Modal Barang.
+- **0** = memang tanpa modal. Dikirim sebagai 0 dan tersimpan 0 (bukan dianggap kosong).
+
+Berlaku di tiga tempat: dialog Tambah Produk web (isian stok awal), form Barang Masuk di halaman detail web, dan form Tambah
+Produk Flutter. Peringatan "modal sama dengan atau di atas harga jual" hanya muncul bila modal diisi. Petunjuk di bawah isian:
+"Boleh kosong atau 0. Kosong = modal diisi nanti di Modal Barang." Server tidak berubah (`buyPrice` sudah opsional, `@Min(0)`).
+Alur Barang Masuk Flutter lama (`receive_screen`, `GudangStockInScreen`) belum disentuh; itu bagian Langkah 2.
+
 ## 6. Langkah 1: Daftar Produk AC di Flutter
 
 ### 6.1 Isi layar (dari atas ke bawah, persis urutan web di HP)
@@ -158,8 +171,9 @@ Flutter yang sudah ada. Kejanggalan di bagian 4 tidak ditiru karena web sudah di
 - `Product` (Flutter) ditambah: `sku`, `model`, `acRole`, `pairedProductId`, `pairedProduct` (id dan nama), `priceInstaller`,
   `priceReseller`, `priceSingle`. Semua opsional; pembacaan mengikuti `fromMap` yang ada. Perubahan model tidak boleh merusak
   form lama (`toMap` dan `productToNestBody` tetap).
-- Daftar diambil per status: `GET /products?status=active|inactive|all`. Sekarang Flutter memanggil `/products` tanpa status
-  (bawaan server: aktif), jadi hanya produk aktif yang pernah tampil.
+- Daftar tetap diambil sekali lewat `productListProvider` (`GET /products?status=all`, aktif dan nonaktif; ini sudah begitu
+  sebelumnya, koreksi atas dugaan awal spec ini). Status disaring di sisi klien dengan aturan web (`listWithPending`):
+  "Aktif" = aktif atau menunggu harga, "Nonaktif" = semua yang tidak aktif, "Semua" = semuanya.
 - Server sudah mengirim semua yang dibutuhkan: `pairedProduct { id, name }`, harga tarif, `stock`, `sku`, `acRole`, dan
   (setelah Langkah 0b) semuanya juga untuk gudang. Tidak ada perubahan backend di Langkah 1.
 - Aturan "menunggu harga" dan tersaring/pasangan mengikuti `lib/pending-price` dan `topLevelProducts` di web.
@@ -170,21 +184,33 @@ Admin dan gudang sama:
 
 | Aksi | Tujuan |
 |---|---|
-| Ketuk kartu, Lihat batch | form edit yang ada (`/products/:id/edit`) |
+| Ketuk kartu, Lihat batch | layar detail stok yang ada (`/stok/detail`, batch dan unit; tata letaknya sementara masih menurut role) |
 | Tambah Produk | form yang ada (`/products/new`) |
-| Edit | form edit yang ada |
+| Edit | form edit yang ada (`/products/:id/edit`) |
 | Nonaktifkan/Aktifkan | `PATCH /products/:id { active }` setelah konfirmasi |
 
-Rute edit dan baru dibuka untuk gudang di daftar putih `core/router/redirect.dart` (sekarang hanya `/products` dan
-`/products/new`). Langkah 2 mengganti tujuan "Ketuk kartu" menjadi halaman detail baru, Langkah 3 mengganti form.
+Dipilih `/stok/detail` (bukan form edit) untuk ketuk kartu karena teks halaman berbunyi "Klik baris buat lihat batch &
+tambah stok" dan layar itulah yang paling dekat dengan detail web; Edit tetap lewat ikon pensil. Semua tujuan dibuka
+dengan `push` supaya filter, halaman, dan posisi gulir daftar tidak hilang saat kembali.
+
+Supaya gudang benar-benar sama dengan admin di Flutter, dua hal ikut berubah di Langkah 1:
+- `core/router/redirect.dart`: seluruh `/products/*` terbuka untuk gudang (dulu hanya `/products` dan `/products/new`);
+  ubah sparepart tetap admin saja.
+- `product_form_screen.dart`: semua percabangan gudang dibuang (isian harga jual, modal, dan Produk Aktif tampil;
+  stok awal membawa `buyPrice`; pesan "Produk tersimpan."). Tanpa ini, produk dari HP gudang tersimpan berharga Rp 0 karena
+  server kini memakai jalur admin untuk gudang.
+
+Langkah 2 mengganti tujuan "Ketuk kartu" menjadi halaman detail baru, Langkah 3 mengganti form.
 
 ### 6.4 Berkas
 
-- Ubah: `lib/data/models/product.dart`, `lib/data/repositories/master_data_repository.dart`, `lib/features/master/master_providers.dart`
-  (provider daftar per status), `lib/features/master/product/product_list_screen.dart` (ditulis ulang),
-  `lib/core/router/redirect.dart` (izin gudang).
-- Baru (satu tanggung jawab per berkas): `product_filters.dart` (fungsi murni: pencarian, saring merek, kelompok pasangan,
-  halaman; mudah dites), `product_card.dart` (kartu dan blok Outdoor), `product_guide_card.dart` (kartu panduan).
+- Ubah: `lib/data/models/product.dart`, `lib/features/master/product/product_list_screen.dart` (ditulis ulang),
+  `lib/features/master/product/product_form_screen.dart` (gudang sama dengan admin), `lib/core/router/redirect.dart`
+  (izin gudang). Repositori dan provider tidak berubah (`productListProvider` dan `editItemCallerProvider` dipakai ulang).
+- Baru (satu tanggung jawab per berkas): `product_filters.dart` (fungsi murni: status, pencarian, saring merek, kelompok
+  pasangan, halaman, peringatan nonaktifkan; mudah dites), `product_card.dart` (kartu dan blok Outdoor),
+  `product_guide_card.dart` (kartu panduan), `test/product_list_preview_golden.dart` (harness gambar pratinjau).
+- Tes yang ikut berubah karena aturan gudang berubah: `test/core/redirect_test.dart`, `test/features/master/gudang_add_test.dart`.
 - `MasterListScaffold` dan layar Sparepart, Jasa, Paket tidak diubah. Layar gudang khusus (`GudangEditScreen`,
   `_warehouse()`) tetap ada untuk Sparepart dan menu Stok.
 

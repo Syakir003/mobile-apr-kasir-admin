@@ -232,7 +232,8 @@ export function ProductDetailClient({ productId, isAdmin }: { productId: string;
         kind: 'product',
         refId: productId,
         qty: Number(values.qty),
-        ...(isAdmin ? { buyPrice: Number(values.buyPrice || 0) } : {}),
+        // Modal kosong tidak dikirim (disimpan "belum diisi", dilengkapi di Modal Barang); 0 dikirim sebagai 0.
+        ...(isAdmin && values.buyPrice.trim() !== '' ? { buyPrice: Number(values.buyPrice) } : {}),
         supplierName: trimmedOrUndefined(values.supplierName),
         note: trimmedOrUndefined(values.note),
         confirmOverride: values.confirmOverride,
@@ -299,12 +300,6 @@ export function ProductDetailClient({ productId, isAdmin }: { productId: string;
       }
     } else if (indoorQty < 1) {
       batchInForm.setError('qty', { message: 'Qty harus bilangan bulat, minimal 1' });
-      return;
-    }
-    // Modal wajib kalau ada Indoor / produk biasa. Kiriman Outdoor doang
-    // (Indoor 0) boleh tanpa modal — modal paket tetap ngikut batch Indoor.
-    if (isAdmin && (!isPackage || indoorQty > 0) && values.buyPrice.trim() === '') {
-      batchInForm.setError('buyPrice', { message: 'Harga modal wajib diisi' });
       return;
     }
     batchInMutation.mutate(values);
@@ -565,11 +560,10 @@ export function ProductDetailClient({ productId, isAdmin }: { productId: string;
                         <FormControl>
                           <CurrencyInput {...field} />
                         </FormControl>
-                        {isPackage && (
-                          <p className="text-xs text-muted-foreground">
-                            Kosongkan kalau cuma Outdoor susulan yang datang (Jumlah Indoor 0).
-                          </p>
-                        )}
+                        <p className="text-xs text-muted-foreground">
+                          Boleh kosong atau 0. Kosong = modal diisi nanti di Modal Barang
+                          {isPackage ? ' (juga kalau cuma Outdoor susulan yang datang, Jumlah Indoor 0).' : '.'}
+                        </p>
                         <FormMessage />
                       </FormItem>
                     )}
