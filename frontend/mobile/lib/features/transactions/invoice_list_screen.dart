@@ -10,6 +10,7 @@ import '../../data/models/invoice.dart';
 import 'invoice_detail_screen.dart' show statusColor;
 import 'invoice_providers.dart';
 import '../../core/widgets/app_skeleton.dart';
+import '../../core/widgets/app_refresh.dart';
 import '../../core/widgets/empty_state.dart';
 
 /// Rentang waktu riwayat transaksi.
@@ -111,12 +112,17 @@ class _InvoiceListScreenState extends ConsumerState<InvoiceListScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Riwayat')),
-      body: invoicesAsync.when(
+      body: AppRefresh(
+        onRefresh: () async {
+          ref.invalidate(invoicesStreamProvider);
+          await ref.read(invoicesStreamProvider.future);
+        },
+        child: invoicesAsync.when(
         loading: () => const AppSkeletonList(),
-        error: (e, _) => AppErrorState(error: e),
+        error: (e, _) => AppRefreshFill(child: AppErrorState(error: e)),
         data: (invoices) {
           if (invoices.isEmpty) {
-            return const Center(
+            return AppRefreshFill(child: const Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -127,7 +133,7 @@ class _InvoiceListScreenState extends ConsumerState<InvoiceListScreen> {
                       style: TextStyle(color: AppColors.slate500)),
                 ],
               ),
-            );
+            ));
           }
 
           final shown = filterInvoices(
@@ -193,7 +199,7 @@ class _InvoiceListScreenState extends ConsumerState<InvoiceListScreen> {
               _SummaryCard(summary: summary),
               Expanded(
                 child: shown.isEmpty
-                    ? const Center(
+                    ? AppRefreshFill(child: const Center(
                         child: Padding(
                           padding: EdgeInsets.all(32),
                           child: Text(
@@ -202,7 +208,7 @@ class _InvoiceListScreenState extends ConsumerState<InvoiceListScreen> {
                             style: TextStyle(color: AppColors.slate500),
                           ),
                         ),
-                      )
+                      ))
                     : ListView.separated(
                         key: const Key('invoice-list'),
                         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
@@ -214,7 +220,7 @@ class _InvoiceListScreenState extends ConsumerState<InvoiceListScreen> {
             ],
           );
         },
-      ),
+      )),
     );
   }
 }

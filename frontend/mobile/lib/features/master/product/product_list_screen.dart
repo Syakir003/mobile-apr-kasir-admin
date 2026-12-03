@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_message.dart';
+import '../../../core/widgets/app_refresh.dart';
 import '../../../core/widgets/app_skeleton.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/notice_panel.dart';
@@ -152,7 +153,12 @@ class _ProductListScreenState extends ConsumerState<ProductListScreen> {
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
-          child: ListView(
+          child: AppRefresh(
+            onRefresh: () async {
+              ref.invalidate(productListProvider);
+              await ref.read(productListProvider.future);
+            },
+            child: ListView(
             // Ruang bawah supaya kartu terakhir dan halaman tidak tertutup FAB.
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
             children: [
@@ -217,6 +223,7 @@ class _ProductListScreenState extends ConsumerState<ProductListScreen> {
               const SizedBox(height: 12),
               ..._content(async, page, shown, canManage),
             ],
+            ),
           ),
         ),
       ),

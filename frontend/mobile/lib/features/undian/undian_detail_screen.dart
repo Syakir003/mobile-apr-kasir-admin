@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/error_message.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_refresh.dart';
 import '../../core/widgets/app_skeleton.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/status_badge.dart';
@@ -151,9 +152,18 @@ class _UndianDetailScreenState extends ConsumerState<UndianDetailScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Detail Undian')),
-      body: undianAsync.when(
+      body: AppRefresh(
+        onRefresh: () async {
+          ref.invalidate(undianListProvider);
+          ref.invalidate(undianParticipantsProvider(widget.undianId));
+          await Future.wait([
+            ref.read(undianListProvider.future),
+            ref.read(undianParticipantsProvider(widget.undianId).future),
+          ]);
+        },
+        child: undianAsync.when(
         loading: () => const AppSkeletonDetail(blocks: 2),
-        error: (e, _) => AppErrorState(error: e, title: 'Gagal memuat undian'),
+        error: (e, _) => AppRefreshFill(child: AppErrorState(error: e, title: 'Gagal memuat undian')),
         data: (list) {
           Undian? undian;
           for (final u in list) {
@@ -163,9 +173,11 @@ class _UndianDetailScreenState extends ConsumerState<UndianDetailScreen> {
             }
           }
           if (undian == null) {
-            return const AppEmptyState(
-              icon: Icons.card_giftcard_outlined,
-              title: 'Undian tidak ditemukan',
+            return const AppRefreshFill(
+              child: AppEmptyState(
+                icon: Icons.card_giftcard_outlined,
+                title: 'Undian tidak ditemukan',
+              ),
             );
           }
           final berjalan = undian.status == UndianStatus.berjalan;
@@ -284,7 +296,7 @@ class _UndianDetailScreenState extends ConsumerState<UndianDetailScreen> {
             ],
           );
         },
-      ),
+      )),
     );
   }
 }

@@ -6,6 +6,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/error_message.dart';
 import '../../core/widgets/app_filter_chip.dart';
 import '../../core/widgets/app_skeleton.dart';
+import '../../core/widgets/app_refresh.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/status_badge.dart';
 
@@ -170,22 +171,27 @@ class _UnitCorrectionsScreenState extends ConsumerState<UnitCorrectionsScreen> {
             ]),
           ),
           Expanded(
-            child: async.when(
+            child: AppRefresh(
+        onRefresh: () async {
+          ref.invalidate(unitCorrectionsProvider(_status));
+          await ref.read(unitCorrectionsProvider(_status).future);
+        },
+        child: async.when(
               loading: () => const AppSkeletonList(),
-              error: (e, _) => AppErrorState(
+              error: (e, _) => AppRefreshFill(child: AppErrorState(
                 error: e,
                 title: 'Gagal memuat koreksi',
                 onRetry: () => ref.invalidate(unitCorrectionsProvider(_status)),
-              ),
+              )),
               data: (list) => list.isEmpty
-                  ? const AppEmptyState(icon: Icons.fact_check_outlined, title: 'Tidak ada koreksi')
+                  ? AppRefreshFill(child: const AppEmptyState(icon: Icons.fact_check_outlined, title: 'Tidak ada koreksi'))
                   : ListView.separated(
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                       itemCount: list.length,
                       separatorBuilder: (_, __) => const SizedBox(height: 8),
                       itemBuilder: (_, i) => _tile(list[i]),
                     ),
-            ),
+            )),
           ),
         ],
       ),

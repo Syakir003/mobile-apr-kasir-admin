@@ -10,6 +10,7 @@ import '../../core/utils/error_message.dart';
 import '../../core/utils/num_parse.dart';
 import '../../core/widgets/app_filter_chip.dart';
 import '../../core/widgets/app_skeleton.dart';
+import '../../core/widgets/app_refresh.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/status_badge.dart';
 import '../../data/models/app_user.dart';
@@ -282,11 +283,16 @@ class _ReminderScheduleScreenState extends ConsumerState<ReminderScheduleScreen>
             ]),
           ),
           Expanded(
-            child: async.when(
+            child: AppRefresh(
+        onRefresh: () async {
+          ref.invalidate(memberScheduleProvider(_key));
+          await ref.read(memberScheduleProvider(_key).future);
+        },
+        child: async.when(
               loading: () => const AppSkeletonList(),
-              error: (e, _) => AppErrorState(error: e, title: 'Gagal memuat jadwal', onRetry: () => ref.invalidate(memberScheduleProvider(_key))),
+              error: (e, _) => AppRefreshFill(child: AppErrorState(error: e, title: 'Gagal memuat jadwal', onRetry: () => ref.invalidate(memberScheduleProvider(_key)))),
               data: (d) => d.items.isEmpty
-                  ? const AppEmptyState(icon: Icons.event_available_outlined, title: 'Tidak ada pelanggan', message: 'Ubah filter atau kata kunci.')
+                  ? AppRefreshFill(child: const AppEmptyState(icon: Icons.event_available_outlined, title: 'Tidak ada pelanggan', message: 'Ubah filter atau kata kunci.'))
                   : ListView(
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                       children: [
@@ -299,7 +305,7 @@ class _ReminderScheduleScreenState extends ConsumerState<ReminderScheduleScreen>
                           ),
                       ],
                     ),
-            ),
+            )),
           ),
         ],
       ),
@@ -399,12 +405,17 @@ class _MemberScheduleScreenState extends ConsumerState<MemberScheduleScreen> {
     final admin = role == UserRole.admin;
     return Scaffold(
       appBar: AppBar(title: Text(async.asData?.value.firstOrNull?.memberName ?? 'AC Pelanggan')),
-      body: async.when(
+      body: AppRefresh(
+        onRefresh: () async {
+          _refresh();
+          await ref.read(memberUnitsScheduleProvider(widget.memberId).future);
+        },
+        child: async.when(
         loading: () => const AppSkeletonList(),
-        error: (e, _) => AppErrorState(error: e, title: 'Gagal memuat AC', onRetry: _refresh),
+        error: (e, _) => AppRefreshFill(child: AppErrorState(error: e, title: 'Gagal memuat AC', onRetry: _refresh)),
         data: (units) {
           if (units.isEmpty) {
-            return const AppEmptyState(icon: Icons.ac_unit, title: 'Belum ada AC terdaftar');
+            return AppRefreshFill(child: const AppEmptyState(icon: Icons.ac_unit, title: 'Belum ada AC terdaftar'));
           }
           final selectable = {for (final u in units) if (!u.jobBerjalan) u.id};
           final selected = (_picked ?? dueUnitIds(units)).intersection(selectable);
@@ -432,7 +443,7 @@ class _MemberScheduleScreenState extends ConsumerState<MemberScheduleScreen> {
             ),
           ]);
         },
-      ),
+      )),
     );
   }
 

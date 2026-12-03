@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/app_refresh.dart';
 import '../../core/widgets/app_skeleton.dart';
 import '../../core/widgets/empty_state.dart';
 import 'job_list_screen.dart' show JobCard;
@@ -19,6 +20,8 @@ class JobHistoryScreen extends ConsumerStatefulWidget {
 class _JobHistoryScreenState extends ConsumerState<JobHistoryScreen> {
   int _page = 1;
 
+  Future<void> _reload() => ref.refresh(jobHistoryProvider(_page).future);
+
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(jobHistoryProvider(_page));
@@ -35,22 +38,32 @@ class _JobHistoryScreenState extends ConsumerState<JobHistoryScreen> {
       ),
       body: async.when(
         loading: () => const AppSkeletonList(),
-        error: (e, _) => AppErrorState(error: e, title: 'Gagal memuat riwayat'),
+        error: (e, _) => AppRefresh(
+          onRefresh: _reload,
+          child: AppRefreshFill(child: AppErrorState(error: e, title: 'Gagal memuat riwayat', onRetry: _reload)),
+        ),
         data: (data) {
           if (data.items.isEmpty) {
-            return const Center(
-              child: Text('Belum ada job selesai.',
-                  style: TextStyle(color: AppColors.slate500)),
+            return AppRefresh(
+              onRefresh: _reload,
+              child: const AppRefreshFill(
+                child: Center(
+                  child: Text('Belum ada job selesai.', style: TextStyle(color: AppColors.slate500)),
+                ),
+              ),
             );
           }
           return Column(
             children: [
               Expanded(
-                child: ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                  itemCount: data.items.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 10),
-                  itemBuilder: (_, i) => JobCard(job: data.items[i]),
+                child: AppRefresh(
+                  onRefresh: _reload,
+                  child: ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                    itemCount: data.items.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 10),
+                    itemBuilder: (_, i) => JobCard(job: data.items[i]),
+                  ),
                 ),
               ),
               Padding(

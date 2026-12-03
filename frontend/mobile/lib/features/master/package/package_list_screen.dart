@@ -15,6 +15,10 @@ class PackageListScreen extends ConsumerWidget {
     return MasterListScaffold<InstallationPackage>(
       title: 'Paket Instalasi',
       items: items,
+      onRefresh: () async {
+        ref.invalidate(packageListProvider);
+        await ref.read(packageListProvider.future);
+      },
       titleOf: (p) => p.name,
       subtitleOf: (p) => '${p.items.length} item',
       isActive: (p) => p.active,

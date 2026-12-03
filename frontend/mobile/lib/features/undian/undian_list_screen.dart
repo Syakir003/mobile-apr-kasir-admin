@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_skeleton.dart';
+import '../../core/widgets/app_refresh.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/status_badge.dart';
 import '../../data/models/undian.dart';
@@ -32,16 +33,21 @@ class UndianListScreen extends ConsumerWidget {
         icon: const Icon(Icons.add),
         label: const Text('Buat Undian'),
       ),
-      body: async.when(
+      body: AppRefresh(
+        onRefresh: () async {
+          ref.invalidate(undianListProvider);
+          await ref.read(undianListProvider.future);
+        },
+        child: async.when(
         loading: () => const AppSkeletonList(),
-        error: (e, _) => AppErrorState(error: e, title: 'Gagal memuat undian'),
+        error: (e, _) => AppRefreshFill(child: AppErrorState(error: e, title: 'Gagal memuat undian')),
         data: (items) {
           if (items.isEmpty) {
-            return const AppEmptyState(
+            return AppRefreshFill(child: const AppEmptyState(
               icon: Icons.card_giftcard_outlined,
               title: 'Belum ada undian',
               message: 'Buat undian untuk mulai mengumpulkan peserta.',
-            );
+            ));
           }
           return ListView.separated(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
@@ -82,7 +88,7 @@ class UndianListScreen extends ConsumerWidget {
             },
           );
         },
-      ),
+      )),
     );
   }
 }

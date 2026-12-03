@@ -6,6 +6,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/currency.dart';
 import '../../core/utils/num_parse.dart';
 import '../../core/widgets/app_filter_chip.dart';
+import '../../core/widgets/app_refresh.dart';
 import '../../core/widgets/app_skeleton.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../data/models/technician_job.dart' show JobStatus;
@@ -261,16 +262,23 @@ class _LaporanRinciScreenState extends ConsumerState<LaporanRinciScreen> {
 
 /// Pembungkus async: loading skeleton, galat dengan Coba Lagi, atau isi.
 class _Async<T> extends StatelessWidget {
-  const _Async({required this.value, required this.onRetry, required this.builder});
+  const _Async({required this.value, required this.onRetry, required this.reload, required this.builder});
   final AsyncValue<T> value;
   final VoidCallback onRetry;
+
+  /// Tarik ke bawah: muat ulang dan tunggu datanya.
+  final Future<void> Function() reload;
   final Widget Function(T) builder;
 
   @override
-  Widget build(BuildContext context) => value.when(
-        loading: () => const AppSkeletonDetail(),
-        error: (e, _) => AppErrorState(error: e, title: 'Gagal memuat laporan', onRetry: onRetry),
-        data: builder,
+  Widget build(BuildContext context) => AppRefresh(
+        onRefresh: reload,
+        child: value.when(
+          loading: () => const AppSkeletonDetail(),
+          error: (e, _) =>
+              AppRefreshFill(child: AppErrorState(error: e, title: 'Gagal memuat laporan', onRetry: onRetry)),
+          data: builder,
+        ),
       );
 }
 
@@ -350,6 +358,7 @@ class _SalesTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => _Async<SalesReport>(
         value: ref.watch(salesReportProvider(range)),
         onRetry: () => ref.invalidate(salesReportProvider(range)),
+        reload: () => ref.refresh(salesReportProvider(range).future),
         builder: (s) {
           final weeks = groupByWeek(s.harian);
           final maxW = weeks.fold<num>(1, (m, w) => w.total > m ? w.total : m);
@@ -396,6 +405,7 @@ class _ServiceTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => _Async<ServiceReport>(
         value: ref.watch(serviceReportProvider(range)),
         onRetry: () => ref.invalidate(serviceReportProvider(range)),
+        reload: () => ref.refresh(serviceReportProvider(range).future),
         builder: (s) => ListView(padding: const EdgeInsets.all(16), children: [
           _grid([
             _Stat('Rata-rata Pengerjaan', s.rataMenit == null ? '-' : '${s.rataMenit!.round()} menit'),
@@ -421,6 +431,7 @@ class _ProfitTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => _Async<ProfitLossReport>(
         value: ref.watch(profitLossReportProvider(range)),
         onRetry: () => ref.invalidate(profitLossReportProvider(range)),
+        reload: () => ref.refresh(profitLossReportProvider(range).future),
         builder: (p) => ListView(padding: const EdgeInsets.all(16), children: [
           _grid([
             _Stat('Total Pendapatan', formatRupiahNum(p.pendapatan)),

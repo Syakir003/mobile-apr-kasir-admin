@@ -8,6 +8,7 @@ import '../../data/models/app_user.dart';
 import '../../core/widgets/app_filter_chip.dart';
 import 'stock_providers.dart';
 import '../../core/widgets/app_skeleton.dart';
+import '../../core/widgets/app_refresh.dart';
 import '../../core/widgets/empty_state.dart';
 
 /// Form Mutasi Stok (`/stok/adjust`) DITUTUP sementara (keputusan Dennis, 2026-12-03) supaya halaman Stok sama dengan
@@ -100,13 +101,18 @@ class _StokScreenState extends ConsumerState<StokScreen> {
             ),
           ),
           Expanded(
-            child: async.when(
+            child: AppRefresh(
+              onRefresh: () async {
+                ref.invalidate(stockOverviewProvider);
+                await ref.read(stockOverviewProvider.future);
+              },
+              child: async.when(
               loading: () => const AppSkeletonList(),
               error: (e, _) =>
-                  AppErrorState(error: e, title: 'Gagal memuat stok'),
+                  AppRefreshFill(child: AppErrorState(error: e, title: 'Gagal memuat stok')),
               data: (d) =>
                   _tab == 0 ? _stockList(d) : _movementList(d.movements),
-            ),
+            )),
           ),
         ],
       ),
@@ -170,7 +176,7 @@ class _StokScreenState extends ConsumerState<StokScreen> {
 
   Widget _movementList(List<MovementRow> moves) {
     if (moves.isEmpty) {
-      return const _Empty('Belum ada mutasi stok.');
+      return const AppRefreshFill(child: _Empty('Belum ada mutasi stok.'));
     }
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),

@@ -8,6 +8,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/error_message.dart';
 import '../../core/utils/num_parse.dart';
 import '../../core/widgets/app_filter_chip.dart';
+import '../../core/widgets/app_refresh.dart';
 import '../../core/widgets/app_skeleton.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../data/models/ac_unit.dart';
@@ -222,11 +223,18 @@ class _UnitLabelsScreenState extends ConsumerState<UnitLabelsScreen> {
           ]),
         ),
         Expanded(
-          child: async.when(
+          child: AppRefresh(
+            onRefresh: () async {
+              ref.invalidate(unitLabelsProvider(_key));
+              await ref.read(unitLabelsProvider(_key).future);
+            },
+            child: async.when(
             loading: () => const AppSkeletonList(),
-            error: (e, _) => AppErrorState(error: e, title: 'Gagal memuat label', onRetry: () => ref.invalidate(unitLabelsProvider(_key))),
+            error: (e, _) => AppRefreshFill(
+                child: AppErrorState(error: e, title: 'Gagal memuat label', onRetry: () => ref.invalidate(unitLabelsProvider(_key)))),
             data: (d) => d.items.isEmpty
-                ? const AppEmptyState(icon: Icons.qr_code_2, title: 'Tidak ada unit', message: 'Ubah filter atau kata kunci.')
+                ? const AppRefreshFill(
+                    child: AppEmptyState(icon: Icons.qr_code_2, title: 'Tidak ada unit', message: 'Ubah filter atau kata kunci.'))
                 : ListView(padding: const EdgeInsets.fromLTRB(8, 4, 8, 16), children: [
                     CheckboxListTile(
                       key: const Key('label-pick-all'),
@@ -262,7 +270,7 @@ class _UnitLabelsScreenState extends ConsumerState<UnitLabelsScreen> {
                         child: Text('Muat lebih banyak (${d.items.length}/${d.total})'),
                       ),
                   ]),
-          ),
+          )),
         ),
         SafeArea(
           top: false,

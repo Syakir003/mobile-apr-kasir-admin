@@ -18,6 +18,7 @@ import 'thermal_printer.dart';
 import '../members/member_providers.dart' show membersStreamProvider;
 import '../../core/utils/error_message.dart';
 import '../../core/widgets/app_skeleton.dart';
+import '../../core/widgets/app_refresh.dart';
 import '../../core/widgets/empty_state.dart';
 
 /// Warna chip status invoice (dipakai layar detail & daftar).
@@ -44,12 +45,18 @@ class InvoiceDetailScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Detail Transaksi')),
-      body: invoiceAsync.when(
+      body: AppRefresh(
+        onRefresh: () async {
+          ref.invalidate(invoicePaymentsProvider(invoiceId));
+          ref.invalidate(invoiceProvider(invoiceId));
+          await ref.read(invoiceProvider(invoiceId).future);
+        },
+        child: invoiceAsync.when(
         loading: () => const AppSkeletonDetail(),
-        error: (e, _) => AppErrorState(error: e),
+        error: (e, _) => AppRefreshFill(child: AppErrorState(error: e)),
         data: (invoice) {
           if (invoice == null) {
-            return const Center(child: Text('Invoice tidak ditemukan.'));
+            return const AppRefreshFill(child: Center(child: Text('Invoice tidak ditemukan.')));
           }
           final payments = paymentsAsync.valueOrNull ?? const <ManualPayment>[];
           final canPay = invoice.status != InvoiceStatus.lunas &&
@@ -140,7 +147,7 @@ class InvoiceDetailScreen extends ConsumerWidget {
             ],
           );
         },
-      ),
+      )),
     );
   }
 }

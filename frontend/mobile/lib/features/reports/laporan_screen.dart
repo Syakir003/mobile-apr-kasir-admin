@@ -6,6 +6,7 @@ import '../../core/theme/app_theme.dart';
 import '../pos/cart_state.dart' show formatRupiah;
 import 'reports_providers.dart';
 import '../../core/widgets/app_skeleton.dart';
+import '../../core/widgets/app_refresh.dart';
 import '../../core/widgets/empty_state.dart';
 
 class LaporanScreen extends ConsumerWidget {
@@ -31,9 +32,14 @@ class LaporanScreen extends ConsumerWidget {
           ),
         ],
       ),
-      body: async.when(
+      body: AppRefresh(
+        onRefresh: () async {
+          ref.invalidate(analyticsProvider);
+          await ref.read(analyticsProvider.future);
+        },
+        child: async.when(
         loading: () => const AppSkeletonDetail(),
-        error: (e, _) => AppErrorState(error: e, title: 'Gagal memuat laporan'),
+        error: (e, _) => AppRefreshFill(child: AppErrorState(error: e, title: 'Gagal memuat laporan')),
         data: (a) => ListView(
           padding: const EdgeInsets.all(16),
           children: [
@@ -173,7 +179,7 @@ class LaporanScreen extends ConsumerWidget {
             const SizedBox(height: 24),
           ],
         ),
-      ),
+      )),
     );
   }
 

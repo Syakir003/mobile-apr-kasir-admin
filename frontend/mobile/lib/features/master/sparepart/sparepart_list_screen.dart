@@ -23,6 +23,10 @@ class SparepartListScreen extends ConsumerWidget {
       title: 'Sparepart & Material',
       items: items,
       onOpen: () => ref.invalidate(sparepartListProvider),
+      onRefresh: () async {
+        ref.invalidate(sparepartListProvider);
+        await ref.read(sparepartListProvider.future);
+      },
       titleOf: (s) => s.name,
       subtitleOf: (s) => isAdmin
           ? '${s.sku} • ${s.category} • ${formatRupiah(s.sellPrice)}/${s.unit} • stok ${s.stock}'
