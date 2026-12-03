@@ -1,14 +1,35 @@
+import { Reflector } from '@nestjs/core';
 import { Prisma } from '@prisma/client';
 import { readFileSync } from 'fs';
 import { firstValueFrom, of } from 'rxjs';
-import { HidePricesInterceptor, PRICE_KEYS, hidePrices } from './hide-prices.interceptor';
+import { HidePricesInterceptor, PRICE_KEYS, ShowPricesToGudang, hidePrices } from './hide-prices.interceptor';
 
-const run = (role: string, body: unknown) => {
+class PlainController {
+  plain() {}
+}
+@ShowPricesToGudang()
+class OpenController {
+  open() {}
+}
+class MixedController {
+  @ShowPricesToGudang()
+  open() {}
+  closed() {}
+}
+
+type Target = { cls: new () => object; handler: string };
+const PLAIN: Target = { cls: PlainController, handler: 'plain' };
+
+const run = (role: string, body: unknown, target: Target = PLAIN) => {
   const context = {
     getType: () => 'http',
+    getClass: () => target.cls,
+    getHandler: () => (target.cls.prototype as Record<string, () => void>)[target.handler],
     switchToHttp: () => ({ getRequest: () => ({ user: { role } }) }),
   };
-  return firstValueFrom(new HidePricesInterceptor().intercept(context as never, { handle: () => of(body) }));
+  return firstValueFrom(
+    new HidePricesInterceptor(new Reflector()).intercept(context as never, { handle: () => of(body) }),
+  );
 };
 
 const sparepart = {
@@ -52,6 +73,17 @@ describe('HidePricesInterceptor: gudang tidak boleh menerima harga', () => {
     const columns = [...schema.matchAll(/^\s+(\w+)\s+Decimal\??(\s|$)/gm)].map((m) => m[1]);
     expect(columns.length).toBeGreaterThan(10);
     expect([...new Set(columns)].filter((c) => !PRICE_KEYS.has(c) && !NOT_MONEY.includes(c))).toEqual([]);
+  });
+
+  it('gudang di endpoint (atau kelas) bertanda ShowPricesToGudang: harga apa adanya', async () => {
+    await expect(run('gudang', sparepart, { cls: MixedController, handler: 'open' })).resolves.toBe(sparepart);
+    await expect(run('gudang', sparepart, { cls: OpenController, handler: 'open' })).resolves.toBe(sparepart);
+  });
+
+  it('penanda hanya berlaku di endpoint yang ditandai', async () => {
+    const out = (await run('gudang', sparepart, { cls: MixedController, handler: 'closed' })) as Record<string, unknown>;
+    expect(out.sellPrice).toBeUndefined();
+    expect(out.pendingPrice).toBe(true);
   });
 
   it('admin, kasir, teknisi: apa adanya', async () => {

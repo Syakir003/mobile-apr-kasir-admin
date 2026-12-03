@@ -1,5 +1,6 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { ROLES_KEY } from '../auth/decorators/roles.decorator';
+import { SHOW_PRICES_KEY } from '../common/interceptors/hide-prices.interceptor';
 import { StockController } from './stock.controller';
 import { StockCostService } from './stock-cost.service';
 
@@ -308,10 +309,56 @@ describe('StockCostService.list', () => {
 });
 
 describe('Endpoint modal', () => {
-  it('hanya admin', () => {
-    for (const handler of [StockController.prototype.listCosts, StockController.prototype.setCost]) {
-      expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['admin']);
+  it('admin dan gudang (gudang hanya produk, ditegakkan di service); harga tidak dibuang untuk gudang', () => {
+    expect(Reflect.getMetadata(ROLES_KEY, StockController)).toEqual(['admin', 'gudang']);
+    for (const handler of [
+      StockController.prototype.listCosts,
+      StockController.prototype.setCost,
+      StockController.prototype.stockIn,
+    ]) {
+      expect(Reflect.getMetadata(ROLES_KEY, handler)).toBeUndefined();
+      expect(Reflect.getMetadata(SHOW_PRICES_KEY, handler)).toBe(true);
     }
+  });
+});
+
+describe('StockCostService: batas gudang (onlyProducts)', () => {
+  it('list: sparepart tidak ikut, produk tetap', async () => {
+    const { service } = fakeDb({
+      sparepart: [{ id: 'sp', name: 'Pipa', unit: 'm', sellPrice: 1, batchTracked: true }],
+      product: [ac],
+      itemCost: [cost('s1', null, { kind: 'sparepart', refId: 'sp' }), cost('p1', null)],
+    });
+    const rows = await service.list({ filter: 'pending' }, { onlyProducts: true });
+    expect(rows.map((r) => [r.kind, r.name])).toEqual([['product', 'AC Sharp']]);
+  });
+
+  it('list tanpa opsi: produk dan sparepart sama-sama ikut (perilaku admin tidak berubah)', async () => {
+    const { service } = fakeDb({
+      sparepart: [{ id: 'sp', name: 'Pipa', unit: 'm', sellPrice: 1, batchTracked: true }],
+      product: [ac],
+      itemCost: [cost('s1', null, { kind: 'sparepart', refId: 'sp' }), cost('p1', null)],
+    });
+    const rows = await service.list({ filter: 'pending' });
+    expect(rows.map((r) => r.kind).sort()).toEqual(['product', 'sparepart']);
+  });
+
+  it('setCost: batch sparepart ditolak (403), tidak ada perubahan', async () => {
+    const { service, data } = fakeDb({
+      sparepart: [{ id: 'sp', name: 'Pipa', sellPrice: 100000, batchTracked: true }],
+      itemCost: [cost('s1', null, { kind: 'sparepart', refId: 'sp' })],
+    });
+    await expect(service.setCost('s1', { buyPrice: 5000 }, 'g1', { onlyProducts: true })).rejects.toThrow(
+      ForbiddenException,
+    );
+    expect(data.itemCost[0].buyPrice).toBeNull();
+  });
+
+  it('setCost: batch produk lolos dan tersimpan', async () => {
+    const { service, data } = fakeDb({ product: [ac], itemCost: [cost('c1', null)] });
+    const result = await service.setCost('c1', { buyPrice: 3000000 }, 'g1', { onlyProducts: true });
+    expect(result).toMatchObject({ status: 'ok' });
+    expect(data.itemCost[0].buyPrice).toBe(3000000);
   });
 });
 

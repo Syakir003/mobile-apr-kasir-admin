@@ -1,4 +1,5 @@
-import { CallHandler, ExecutionContext, Injectable, NestInterceptor, StreamableFile } from '@nestjs/common';
+import { CallHandler, ExecutionContext, Injectable, NestInterceptor, SetMetadata, StreamableFile } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { Prisma } from '@prisma/client';
 import { map } from 'rxjs';
 
@@ -38,13 +39,27 @@ export function hidePrices(value: unknown): unknown {
   return out;
 }
 
+export const SHOW_PRICES_KEY = 'showPricesToGudang';
+
+/** Endpoint (atau kelas) yang mengirim harga APA ADANYA ke gudang. Keputusan 2026-12-03: gudang sama dengan admin di
+ * halaman Produk AC, jadi dipasang di ProductsController dan endpoint stok yang dipakai halaman itu. */
+export const ShowPricesToGudang = () => SetMetadata(SHOW_PRICES_KEY, true);
+
 /** Keputusan 2026-11-28: harga hanya untuk admin (kasir & teknisi sesuai kebutuhan kerjanya);
- * GUDANG tidak menerima harga apa pun. Satu pintu untuk semua endpoint, termasuk yang baru. */
+ * GUDANG tidak menerima harga apa pun, KECUALI endpoint bertanda `@ShowPricesToGudang()` (2026-12-03).
+ * Satu pintu untuk semua endpoint, termasuk yang baru. */
 @Injectable()
 export class HidePricesInterceptor implements NestInterceptor {
+  constructor(private readonly reflector: Reflector) {}
+
   intercept(context: ExecutionContext, next: CallHandler) {
     if (context.getType() !== 'http') return next.handle();
     const role = context.switchToHttp().getRequest().user?.role;
-    return role === 'gudang' ? next.handle().pipe(map(hidePrices)) : next.handle();
+    if (role !== 'gudang') return next.handle();
+    const shown = this.reflector.getAllAndOverride<boolean | undefined>(SHOW_PRICES_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    return shown ? next.handle() : next.handle().pipe(map(hidePrices));
   }
 }

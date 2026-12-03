@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { checkBelowCost } from '../common/below-cost.util';
@@ -6,6 +6,11 @@ import { maxKnownCost, toCost } from '../common/cost.util';
 import { CostListQueryDto, SetCostDto } from './dto/set-cost.dto';
 
 const SALE_REASONS = ['penjualan', 'pemakaian_instalasi'];
+
+/** Gudang hanya mengurus modal produk AC (keputusan 2026-12-03); sparepart tetap admin saja. */
+export interface CostScope {
+  onlyProducts?: boolean;
+}
 
 export interface CostRow {
   itemCostIds: string[];
@@ -30,7 +35,7 @@ export interface CostRow {
 export class StockCostService {
   constructor(private prisma: PrismaService) {}
 
-  async list(query: CostListQueryDto): Promise<CostRow[]> {
+  async list(query: CostListQueryDto, scope: CostScope = {}): Promise<CostRow[]> {
     // Outdoor paket selalu Rp0 (modal di Indoor) — tidak ditampilkan/diisi.
     const paired = await this.prisma.product.findMany({
       where: { pairedProductId: { not: null } },
@@ -41,6 +46,7 @@ export class StockCostService {
       where: {
         ...(query.filter === 'all' ? {} : { buyPrice: null }),
         ...(query.refId ? { refId: query.refId } : {}),
+        ...(scope.onlyProducts ? { kind: 'product' } : {}),
         NOT: { kind: 'product', refId: { in: outdoorIds } },
       },
       orderBy: { createdAt: 'desc' },
@@ -96,12 +102,15 @@ export class StockCostService {
     return [...rows.values()];
   }
 
-  async setCost(itemCostId: string, dto: SetCostDto, actorId: string) {
+  async setCost(itemCostId: string, dto: SetCostDto, actorId: string, scope: CostScope = {}) {
     const ids = [...new Set([itemCostId, ...(dto.alsoItemCostIds ?? [])])];
     return this.prisma.$transaction(
       async (tx) => {
         const target = await tx.itemCost.findUnique({ where: { id: itemCostId } });
         if (!target) throw new NotFoundException('Batch tidak ditemukan');
+        if (scope.onlyProducts && target.kind !== 'product') {
+          throw new ForbiddenException('Gudang hanya boleh mengisi modal produk AC');
+        }
         const kind = target.kind as CostRow['kind'];
         const refId = target.refId;
 

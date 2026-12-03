@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { ShowPricesToGudang } from '../common/interceptors/hide-prices.interceptor';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { CurrentUserPayload } from '../auth/decorators/current-user.decorator';
@@ -24,23 +25,26 @@ export class StockController {
     private readonly costs: StockCostService,
   ) {}
 
-  // Harga modal: admin saja (menimpa @Roles kelas) — gudang tidak boleh lihat.
-  @Roles('admin')
+  // Harga modal: admin dan gudang (2026-12-03). Gudang hanya melihat dan mengubah batch PRODUK AC
+  // (ditegakkan di StockCostService lewat onlyProducts). Role mengikuti @Roles kelas.
+  @ShowPricesToGudang()
   @Get('costs')
-  listCosts(@Query() query: CostListQueryDto) {
-    return this.costs.list(query);
+  listCosts(@Query() query: CostListQueryDto, @CurrentUser() user: CurrentUserPayload) {
+    return this.costs.list(query, { onlyProducts: user.role === 'gudang' });
   }
 
-  @Roles('admin')
+  @ShowPricesToGudang()
   @Put('batches/:itemCostId/cost')
   setCost(
     @Param('itemCostId') itemCostId: string,
     @Body() dto: SetCostDto,
     @CurrentUser() user: CurrentUserPayload,
   ) {
-    return this.costs.setCost(itemCostId, dto, user.sub);
+    return this.costs.setCost(itemCostId, dto, user.sub, { onlyProducts: user.role === 'gudang' });
   }
 
+  // Barang masuk menyertakan modal (dan peringatan "jual di bawah modal") untuk gudang juga.
+  @ShowPricesToGudang()
   @Post('in')
   async stockIn(@Body() dto: StockInDto, @CurrentUser() user: CurrentUserPayload) {
     const result = await this.stockService.stockIn(dto, user.sub);

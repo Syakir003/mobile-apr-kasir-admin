@@ -366,22 +366,4 @@ export class ProductsService {
 
     return product;
   }
-
-  /** Sama dengan SparepartsService.editIdentity. SKU produk dibuat server, jadi
-   * gudang hanya mengubah nama & kategori. */
-  async editIdentity(id: string, dto: UpdateProductDto, actorId: string) {
-    const name = dto.name?.trim();
-    if (name === '') throw new BadRequestException('Nama tidak boleh kosong');
-    const before = await this.prisma.product.findUnique({ where: { id }, select: { name: true, category: true } });
-    if (!before) throw new NotFoundException('Produk tidak ditemukan');
-    const data = {
-      ...(name !== undefined ? { name } : {}),
-      ...(dto.category !== undefined ? { category: dto.category.trim() || null } : {}),
-    };
-    await this.prisma.product.update({ where: { id }, data });
-    await this.prisma.auditLog.create({
-      data: { actorUid: actorId, action: 'product.edit_identity', target: id, detail: { sebelum: before, sesudah: data } },
-    });
-    return { id, ...data };
-  }
 }

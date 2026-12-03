@@ -5,12 +5,14 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { CurrentUserPayload } from '../auth/decorators/current-user.decorator';
 import { ListStatusQueryDto } from '../common/dto/list-status-query.dto';
+import { ShowPricesToGudang } from '../common/interceptors/hide-prices.interceptor';
 import { ProductsService } from './products.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 
 @UseGuards(JwtAuthGuard, RolesGuard)
+@ShowPricesToGudang()
 @Controller('products')
 export class ProductsController {
   constructor(
@@ -18,25 +20,18 @@ export class ProductsController {
     private readonly notifications: NotificationsService,
   ) {}
 
-  // Gudang hanya mendaftarkan AC: semua harga yang dikirim diabaikan.
+  // Gudang sama dengan admin (2026-12-03): harga ikut dan produk langsung aktif. Admin tetap dikabari sebagai info.
   @Roles('admin', 'gudang')
   @Post()
   async create(@Body() dto: CreateProductDto, @CurrentUser() user: CurrentUserPayload) {
-    if (user.role === 'admin') return this.products.create(dto, user.sub);
-
-    // Selalu "menunggu harga", kecuali Outdoor paket yang memang Rp0 (harga ada
-    // di Indoor-nya).
-    const pending = dto.acRole !== 'outdoor';
-    const { sellPrice, priceInstaller, priceReseller, priceSingle, ...rest } = dto;
-    void [sellPrice, priceInstaller, priceReseller, priceSingle];
-    const created = await this.products.create({ ...rest, sellPrice: 0 } as CreateProductDto, user.sub, { pending });
-    void this.notifications.notifyRoles(['admin'], {
-      title: 'Produk Baru dari Gudang',
-      body: pending
-        ? `${created.name} menunggu harga jual — belum bisa dijual.`
-        : `${created.name} (Outdoor) ditambahkan.`,
-      type: 'produk_baru',
-    });
+    const created = await this.products.create(dto, user.sub);
+    if (user.role !== 'admin') {
+      void this.notifications.notifyRoles(['admin'], {
+        title: 'Produk Baru dari Gudang',
+        body: `${created.name} ditambahkan oleh gudang.`,
+        type: 'produk_baru',
+      });
+    }
     return created;
   }
 
@@ -58,9 +53,13 @@ export class ProductsController {
     @CurrentUser() user: CurrentUserPayload,
     @Query('includePair') includePair?: string,
   ) {
-    // buyPrice (harga modal) cuma buat admin — kasir juga manggil ini dari
+    // buyPrice (harga modal) untuk admin dan gudang (2026-12-03). Kasir juga manggil ini dari
     // dialog pilih batch di POS, margin gak boleh bocor ke kasir/teknisi.
-    return this.products.findBatches(id, includePair === '1' || includePair === 'true', user.role === 'admin');
+    return this.products.findBatches(
+      id,
+      includePair === '1' || includePair === 'true',
+      user.role === 'admin' || user.role === 'gudang',
+    );
   }
 
   // Daftar unit fisik + QR (tampilan "Per Unit" di detail produk). Token QR
@@ -77,7 +76,7 @@ export class ProductsController {
     return this.products.findUnits(id, includePair === '1' || includePair === 'true', picked);
   }
 
-  // Gudang hanya mengubah identitas barang (nama, SKU, kategori), bukan harga/status.
+  // Gudang sama dengan admin (2026-12-03): semua isian, harga, dan status.
   @Roles('admin', 'gudang')
   @Patch(':id')
   update(
@@ -85,8 +84,6 @@ export class ProductsController {
     @Body() dto: UpdateProductDto,
     @CurrentUser() user: CurrentUserPayload,
   ) {
-    return user.role === 'admin'
-      ? this.products.update(id, dto, user.sub)
-      : this.products.editIdentity(id, dto, user.sub);
+    return this.products.update(id, dto, user.sub);
   }
 }
