@@ -8,6 +8,7 @@ import '../../core/utils/error_message.dart';
 import '../../core/utils/tanggal.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_skeleton.dart';
+import '../../core/widgets/app_refresh.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/status_badge.dart';
 import '../../data/models/app_user.dart';
@@ -44,17 +45,22 @@ class VoucherListScreen extends ConsumerWidget {
               label: const Text('Buat Voucher'),
             )
           : null,
-      body: async.when(
+      body: AppRefresh(
+        onRefresh: () async {
+          ref.invalidate(vouchersStreamProvider);
+          await ref.read(vouchersStreamProvider.future);
+        },
+        child: async.when(
         loading: () => const AppSkeletonList(),
-        error: (e, _) => AppErrorState(error: e, title: 'Gagal memuat voucher'),
+        error: (e, _) => AppRefreshFill(child: AppErrorState(error: e, title: 'Gagal memuat voucher')),
         data: (items) {
           if (items.isEmpty) {
-            return const AppEmptyState(
+            return AppRefreshFill(child: const AppEmptyState(
               icon: Icons.confirmation_number_outlined,
               title: 'Belum ada voucher',
               message: 'Voucher muncul di sini setelah dibuat manual atau '
                   'setelah undian ditarik.',
-            );
+            ));
           }
           return ListView.separated(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
@@ -67,7 +73,7 @@ class VoucherListScreen extends ConsumerWidget {
             ),
           );
         },
-      ),
+      )),
     );
   }
 }

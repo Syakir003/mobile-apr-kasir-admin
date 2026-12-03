@@ -28,6 +28,7 @@ import 'job_requests_section.dart';
 import 'service_pricing_card.dart';
 import 'teknisi_tutorial.dart';
 import 'technician_multi_picker.dart';
+import '../../core/widgets/app_refresh.dart';
 import '../../core/widgets/app_skeleton.dart';
 import '../../core/widgets/form_field.dart';
 import '../../core/widgets/empty_state.dart';
@@ -437,6 +438,21 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
     }
   }
 
+  /// Tarik ke bawah: muat ulang job (dan semua unit seordernya), temuan, foto, pengajuan sparepart, pembayaran, dan
+  /// harga jasa, supaya teknisi tidak perlu keluar halaman untuk melihat perubahan dari admin. Isian yang sedang
+  /// diketik (Diagnosa, Keterangan) tidak ditimpa karena pengontrolnya hanya diisi sekali.
+  Future<void> _reload() async {
+    final siblings = ref.read(jobProvider(widget.jobId)).valueOrNull?.siblingIds ?? const <String>[];
+    final ids = [widget.jobId, ...siblings];
+    for (final id in ids) {
+      ref.invalidate(jobFindingsProvider(id));
+      ref.invalidate(jobRequestsProvider(id));
+      ref.invalidate(jobPaymentInfoProvider(id));
+      ref.invalidate(servicePricingProvider(id));
+    }
+    await Future.wait([for (final id in ids) ref.refresh(jobProvider(id).future)]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final jobAsync = ref.watch(jobProvider(widget.jobId));
@@ -489,12 +505,14 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
             ),
         ],
       ),
-      body: jobAsync.when(
-        loading: () => const AppSkeletonDetail(),
-        error: (e, _) => AppErrorState(error: e),
-        data: (job) {
+      body: AppRefresh(
+        onRefresh: _reload,
+        child: jobAsync.when(
+          loading: () => const AppSkeletonDetail(),
+          error: (e, _) => AppRefreshFill(child: AppErrorState(error: e, onRetry: _reload)),
+          data: (job) {
           if (job == null) {
-            return const Center(child: Text('Job tidak ditemukan.'));
+            return const AppRefreshFill(child: Center(child: Text('Job tidak ditemukan.')));
           }
           if (!_notesInit && job.notes != null) {
             _notes.text = job.notes!;
@@ -606,7 +624,8 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
                 ),
             ],
           );
-        },
+          },
+        ),
       ),
       bottomNavigationBar: bar,
     );

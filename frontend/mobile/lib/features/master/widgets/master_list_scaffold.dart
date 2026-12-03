@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_refresh.dart';
 import '../../../core/widgets/app_skeleton.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/status_badge.dart';
@@ -24,6 +25,7 @@ class MasterListScaffold<T> extends StatefulWidget {
     this.canEdit,
     this.isPending,
     this.onOpen,
+    this.onRefresh,
   });
 
   final String title;
@@ -44,6 +46,9 @@ class MasterListScaffold<T> extends StatefulWidget {
 
   /// Dipanggil sekali saat layar dibuka: ambil ulang daftar dari server.
   final VoidCallback? onOpen;
+
+  /// Tarik ke bawah untuk memuat ulang; sebaiknya menunggu datanya selesai dimuat (lihat [AppRefresh]).
+  final Future<void> Function()? onRefresh;
 
   @override
   State<MasterListScaffold<T>> createState() => _MasterListScaffoldState<T>();
@@ -117,7 +122,9 @@ class _MasterListScaffoldState<T> extends State<MasterListScaffold<T>> {
               switchKey: widget.items.hasValue
                   ? 'data'
                   : (widget.items.hasError ? 'error' : 'loading'),
-              child: _buildList(context),
+              child: widget.onRefresh == null
+                  ? _buildList(context)
+                  : AppRefresh(onRefresh: widget.onRefresh!, child: _buildList(context)),
             ),
           ),
         ],
@@ -125,18 +132,21 @@ class _MasterListScaffoldState<T> extends State<MasterListScaffold<T>> {
     );
   }
 
+  /// Isi tak bisa digulir (kosong, galat) tetap bisa ditarik untuk muat ulang.
+  Widget _fill(Widget child) => widget.onRefresh == null ? child : AppRefreshFill(child: child);
+
   Widget _buildList(BuildContext context) {
     return widget.items.when(
       // Kerangka baris, bukan spinner: bentuk daftar sudah terlihat sebelum
       // datanya sampai, jadi tidak ada lompatan dari layar kosong ke daftar.
       loading: () => const AppSkeletonList(),
-      error: (e, _) => AppErrorState(error: e, title: 'Gagal memuat data'),
+      error: (e, _) => _fill(AppErrorState(error: e, title: 'Gagal memuat data', onRetry: widget.onRefresh)),
       data: (all) {
         final filtered = _query.isEmpty
             ? all
             : all.where((item) => widget.matches(item, _query)).toList();
         if (filtered.isEmpty) {
-          return AppEmptyState(
+          return _fill(AppEmptyState(
             icon: _query.isEmpty ? Icons.inbox_outlined : Icons.search_off,
             title: _query.isEmpty
                 ? 'Belum ada data'
@@ -146,7 +156,7 @@ class _MasterListScaffoldState<T> extends State<MasterListScaffold<T>> {
                     ? 'Belum ada entri yang tercatat.'
                     : 'Tekan tombol Tambah untuk membuat entri pertama.')
                 : 'Coba kata kunci lain, atau kosongkan kolom pencarian.',
-          );
+          ));
         }
         return ListView.separated(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 88),

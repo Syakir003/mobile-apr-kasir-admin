@@ -9,6 +9,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarCheck,
   CalendarX,
+  ChevronRight,
   ClipboardList,
   Clock,
   Droplets,
@@ -101,6 +102,8 @@ export interface TechnicianJob {
   billingDerived?: boolean;
   // Job komplain (pengerjaan ulang atas keluhan pelanggan): menunjuk pekerjaan awal yang selesai.
   complaintOfJobId?: string | null;
+  // Catatan admin saat mengembalikan job; dikosongkan lagi saat teknisi mengajukan ulang.
+  reviewNote?: string | null;
 }
 
 // Satu baris = satu order (beberapa job, satu per unit). Generik supaya Performa Teknisi memakai aturan pengelompokan
@@ -234,6 +237,31 @@ export function matchesStatusTab(j: TechnicianJob, tab: StatusTab): boolean {
   return tab === 'aktif' ? active && j.status !== 'menunggu_review' : !active;
 }
 
+// ---- Tab Job Saya (teknisi): Aktif (ditugaskan + sedang dikerjakan) | Menunggu Review ----
+
+export type TeknisiTab = 'aktif' | 'review';
+export const TEKNISI_TAB_LABEL: Record<TeknisiTab, string> = {
+  aktif: 'Aktif',
+  review: 'Menunggu Review',
+};
+const TEKNISI_TAB_EMPTY: Record<TeknisiTab, string> = {
+  aktif: 'Belum ada job aktif.',
+  review: 'Tidak ada job yang menunggu review.',
+};
+/** Tab tempat sebuah baris tampil (dari status barisnya, lihat rowStatusOf); null = bukan job aktif. */
+export function teknisiTabOf(row: { jobs: { status: string }[] }): TeknisiTab | null {
+  switch (rowStatusOf(row)) {
+    case 'menunggu_penugasan':
+    case 'assigned':
+    case 'sedang_dikerjakan':
+      return 'aktif';
+    case 'menunggu_review':
+      return 'review';
+    default:
+      return null;
+  }
+}
+
 /** Nilai filter untuk job yang belum punya teknisi. 'all' = semua teknisi. Selain itu = id teknisi. */
 export const NO_TECHNICIAN = '__none__';
 /** Semua teknisi sebuah job (satu job bisa dipegang beberapa teknisi setara). */
@@ -303,6 +331,125 @@ function weekRange(key: string): [string, string] {
 }
 const shortDay = (key: string) =>
   new Intl.DateTimeFormat('id-ID', { timeZone: 'UTC', day: '2-digit', month: 'short' }).format(keyToUtc(key));
+
+/** Jadwal ringkas di baris Job Saya: "Hari ini", "Besok", "Kemarin", atau tanggal (tahun hanya bila beda tahun). */
+function scheduleText(date: string | null | undefined, todayKey: string): string {
+  if (!date) return 'Tanpa jadwal';
+  const key = wibDateKey(date);
+  if (key === todayKey) return 'Hari ini';
+  if (key === addDaysKey(todayKey, 1)) return 'Besok';
+  if (key === addDaysKey(todayKey, -1)) return 'Kemarin';
+  return key.slice(0, 4) === todayKey.slice(0, 4) ? shortDay(key) : formatDate(date);
+}
+
+// Kolom baris Job Saya (>= sm): pelanggan | unit · pekerjaan | lokasi | jadwal | tanda | panah. Di layar sempit baris
+// bertumpuk seperti app mobile.
+const TEKNISI_GRID =
+  'sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1.4fr)_6.5rem_minmax(0,7rem)_1rem] sm:items-center sm:gap-4';
+const TAG_CLASS = 'rounded-md px-1.5 py-0.5 text-[11px] font-semibold leading-4';
+
+function TeknisiJobRowsHeader() {
+  return (
+    <div className={cn('hidden border-b bg-muted/40 px-5 py-2 text-xs font-medium text-muted-foreground', TEKNISI_GRID)}>
+      <span>Pelanggan</span>
+      <span>Unit · Pekerjaan</span>
+      <span>Lokasi</span>
+      <span>Jadwal</span>
+      <span aria-hidden />
+      <span aria-hidden />
+    </div>
+  );
+}
+
+/** Baris ringkas Job Saya (teknisi, tab Aktif = ditugaskan + sedang dikerjakan): satu baris = satu order (servis banyak AC = satu baris untuk seluruh unit). */
+function TeknisiJobRow({
+  row,
+  todayKey,
+  distance,
+  distanceLoading,
+}: {
+  row: QueueRow;
+  todayKey: string;
+  /** Jarak ke toko (hanya saat urutan "Terdekat dari Toko"). */
+  distance?: RowDistance;
+  distanceLoading: boolean;
+}) {
+  const job = row.jobs[0];
+  const many = row.jobs.length > 1;
+  const customer = job.member?.name || 'Order servis';
+  const unit = many ? `${row.jobs.length} unit AC` : unitName(job);
+  const locations = rowLocations(row);
+  const location = locations.length
+    ? `${locations[0]}${locations.length > 1 ? ` (+${locations.length - 1} lokasi lain)` : ''}`
+    : '';
+  const scheduled = row.jobs.find((j) => j.scheduledDate)?.scheduledDate ?? null;
+  const today = !!scheduled && wibDateKey(scheduled) === todayKey;
+  // Dikembalikan admin: catatan review masih ada dan job belum diajukan ulang (pengajuan ulang mengosongkannya).
+  const sentBack = row.jobs.some((j) => !!j.reviewNote?.trim() && j.status !== 'menunggu_review');
+  const complaint = row.jobs.some((j) => j.complaintOfJobId);
+  const working = rowStatusOf(row) === 'sedang_dikerjakan';
+  return (
+    <li>
+      <Link
+        href={`/teknisi/jobs/${job.id}`}
+        className={cn(
+          'flex items-start gap-3 px-4 py-2.5 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-5',
+          TEKNISI_GRID,
+        )}
+      >
+        <div className="min-w-0 flex-1 space-y-0.5 sm:contents">
+          <p className="truncate text-sm font-semibold">{customer}</p>
+          <p className="truncate text-xs text-muted-foreground sm:text-sm">
+            {unit} · {typeMeta(job.type).label}
+          </p>
+          <p
+            className={cn(
+              'flex min-w-0 items-center gap-1 text-xs text-muted-foreground sm:text-sm',
+              !location && 'hidden sm:flex',
+            )}
+          >
+            {location && (
+              <>
+                <MapPin className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                <span className="truncate">{location}</span>
+              </>
+            )}
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-col items-end gap-1 sm:contents">
+          <span className={cn('text-xs font-semibold sm:text-sm', today ? 'text-primary' : 'text-foreground')}>
+            {scheduleText(scheduled, todayKey)}
+          </span>
+          <span className="flex flex-wrap items-center justify-end gap-1 sm:justify-start">
+            {working && (
+              <span
+                className={cn(
+                  TAG_CLASS,
+                  'bg-status-warning/15 text-status-warning-foreground dark:text-status-warning',
+                )}
+              >
+                Dikerjakan
+              </span>
+            )}
+            {sentBack && <span className={cn(TAG_CLASS, 'bg-destructive/10 text-destructive')}>Dikembalikan</span>}
+            {complaint && (
+              <span
+                className={cn(
+                  TAG_CLASS,
+                  'bg-status-warning/15 text-status-warning-foreground dark:text-status-warning',
+                )}
+              >
+                Komplain
+              </span>
+            )}
+            {distance && <DistanceBadge d={distance} loading={distanceLoading} />}
+          </span>
+        </div>
+        <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground sm:mt-0" aria-hidden="true" />
+      </Link>
+    </li>
+  );
+}
 
 // 'all' | 'today' | 'tomorrow' | 'week' | tanggal tertentu (YYYY-MM-DD) dari pemilih tanggal. Yang disaring: jadwal job.
 type DayFilter = string;
@@ -439,9 +586,11 @@ function DistanceBadge({
 }
 
 // Kunci URL tab dan filter (nilai bawaan tidak ditulis ke alamat). Spec: docs/superpowers/specs/2026-12-02-kembali-mengingat-filter-design.md
-const QUEUE_FILTER_DEFAULTS = { tab: 'aktif', teknisi: 'all', q: '', hari: 'all', urut: 'default' };
+// `tab` = tab status admin/kasir; `tugas` = tab status Job Saya (teknisi).
+const QUEUE_FILTER_DEFAULTS = { tab: 'aktif', tugas: 'aktif', teknisi: 'all', q: '', hari: 'all', urut: 'default' };
 const QUEUE_FILTER_RULES: FilterRules<typeof QUEUE_FILTER_DEFAULTS> = {
   tab: ['aktif', 'review', 'selesai'],
+  tugas: ['aktif', 'review'],
   urut: ['default', 'nearest'],
   hari: (v) => ['all', 'today', 'tomorrow', 'week'].includes(v) || /^\d{4}-\d{2}-\d{2}$/.test(v),
 };
@@ -455,6 +604,8 @@ export function TeknisiQueueClient({ role }: { role: Role }) {
   const [filters, setFilters] = useUrlFilters(QUEUE_FILTER_DEFAULTS, QUEUE_FILTER_RULES);
   const statusTab = filters.tab as StatusTab;
   const setStatusTab = (tab: StatusTab) => setFilters({ tab });
+  const teknisiTab = filters.tugas as TeknisiTab;
+  const setTeknisiTab = (tugas: TeknisiTab) => setFilters({ tugas });
   // Filter teknisi: 'all' | NO_TECHNICIAN | id teknisi. Hanya untuk admin & kasir (teknisi hanya melihat jobnya sendiri).
   const technicianFilter = filters.teknisi;
   const setTechnicianFilter = (value: string) => setFilters({ teknisi: value });
@@ -473,10 +624,12 @@ export function TeknisiQueueClient({ role }: { role: Role }) {
   const [selecting, setSelecting] = React.useState(false);
   const [picked, setPicked] = React.useState<Set<string>>(new Set());
 
+  // Teknisi memakai /mine (semua job miliknya, status apa pun) supaya tab Menunggu Review terisi; /queue hanya memuat
+  // job ditugaskan dan sedang dikerjakan. Job selesai/dibatalkan dibuang di bawah (ada di halaman Riwayat).
   const jobsQuery = useQuery({
-    queryKey: isTeknisi ? ['technician-jobs', 'queue'] : ['technician-jobs', 'all'],
+    queryKey: isTeknisi ? ['technician-jobs', 'mine'] : ['technician-jobs', 'all'],
     queryFn: () =>
-      apiClient.get<TechnicianJob[]>(isTeknisi ? '/technician-jobs/queue' : '/technician-jobs'),
+      apiClient.get<TechnicianJob[]>(isTeknisi ? '/technician-jobs/mine' : '/technician-jobs'),
   });
 
   // Daftar teknisi buat dropdown assign — GET /users admin-only di backend,
@@ -491,9 +644,17 @@ export function TeknisiQueueClient({ role }: { role: Role }) {
   );
 
   const jobs = jobsQuery.data ?? [];
-  // Query teknisi (/queue) sudah difilter aktif dari server — toggle
-  // Aktif/Selesai cuma relevan buat admin (findAll ngembaliin semua status).
-  const filtered = !isTeknisi ? jobs.filter((j) => matchesStatusTab(j, statusTab)) : jobs;
+  // Admin/kasir: tab Aktif / Menunggu Review / Selesai. Teknisi: semua job aktif miliknya, urut jadwal terdekat dulu
+  // (sama dengan urutan /queue sebelumnya; tanpa jadwal di bawah), lalu dibagi per tab di bawah.
+  const filtered = !isTeknisi
+    ? jobs.filter((j) => matchesStatusTab(j, statusTab))
+    : jobs
+        .filter((j) => ACTIVE_JOB_STATUSES.includes(j.status))
+        .sort((a, b) =>
+          a.scheduledDate && b.scheduledDate
+            ? a.scheduledDate.localeCompare(b.scheduledDate)
+            : Number(!a.scheduledDate) - Number(!b.scheduledDate),
+        );
   const searchTerm = query.trim().toLowerCase();
   const filtersActive = searchTerm !== '' || dayFilter !== 'all' || technicianFilter !== 'all';
   // Penyaringan per BARIS (servis banyak AC tetap utuh): cocok bila salah satu unitnya cocok.
@@ -505,8 +666,17 @@ export function TeknisiQueueClient({ role }: { role: Role }) {
   // Jumlah job per teknisi dihitung pada tab status + hari + pencarian yang sedang aktif (sebelum filter teknisi),
   // jadi tiap pilihan menunjukkan berapa job yang akan tampil bila dipilih.
   const techChoices = technicianOptions(jobs, scopedRows);
-  const baseRows =
-    isTeknisi || technicianFilter === 'all'
+  // Teknisi: jumlah baris tiap tab pada pencarian + hari yang aktif.
+  const teknisiCounts: Record<TeknisiTab, number> = { aktif: 0, review: 0 };
+  if (isTeknisi) {
+    for (const row of scopedRows) {
+      const t = teknisiTabOf(row);
+      if (t) teknisiCounts[t] += 1;
+    }
+  }
+  const baseRows = isTeknisi
+    ? scopedRows.filter((row) => teknisiTabOf(row) === teknisiTab)
+    : technicianFilter === 'all'
       ? scopedRows
       : scopedRows.filter((row) => row.jobs.some((j) => jobMatchesTechnician(j, technicianFilter)));
 
@@ -680,11 +850,44 @@ export function TeknisiQueueClient({ role }: { role: Role }) {
           {/* Baris 1: judul + tab status (jumlah tampil di tab terpilih) dan pencarian, dipisah garis dari filter. */}
           <div className="flex flex-col gap-3 border-b pb-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
-              <h2 className="mr-1 text-sm font-semibold tracking-tight">Daftar Job</h2>
-              {isTeknisi && !jobsQuery.isLoading && !jobsQuery.isError && (
-                <Badge variant="outline" className="rounded-full border-primary/30 bg-primary/10 px-2 text-primary">
-                  {rows.length}
-                </Badge>
+              {!isTeknisi && <h2 className="mr-1 text-sm font-semibold tracking-tight">Daftar Job</h2>}
+              {isTeknisi && (
+                <div
+                  role="tablist"
+                  aria-label="Status job"
+                  className="grid w-full grid-cols-2 gap-1 rounded-lg bg-muted p-1 sm:inline-flex sm:w-auto"
+                >
+                  {(Object.keys(TEKNISI_TAB_LABEL) as TeknisiTab[]).map((tab) => {
+                    const selected = teknisiTab === tab;
+                    return (
+                      <button
+                        key={tab}
+                        type="button"
+                        role="tab"
+                        aria-selected={selected}
+                        onClick={() => setTeknisiTab(tab)}
+                        className={cn(
+                          'inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-semibold transition-colors sm:px-3 sm:text-sm',
+                          selected
+                            ? 'bg-card text-primary shadow-sm'
+                            : 'text-muted-foreground hover:bg-card/60 hover:text-foreground',
+                        )}
+                      >
+                        <span className="truncate">{TEKNISI_TAB_LABEL[tab]}</span>
+                        {!jobsQuery.isLoading && !jobsQuery.isError && (
+                          <span
+                            className={cn(
+                              'shrink-0 rounded-full px-1.5 text-[11px] font-semibold leading-[18px] tabular-nums',
+                              selected ? 'bg-primary text-primary-foreground' : 'bg-border text-muted-foreground',
+                            )}
+                          >
+                            {teknisiCounts[tab]}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               )}
               {!isTeknisi && (
                 <div role="tablist" aria-label="Status job" className="flex flex-wrap items-center gap-1">
@@ -905,7 +1108,11 @@ export function TeknisiQueueClient({ role }: { role: Role }) {
               <>
                 <Wrench className="size-8" />
                 <p className="text-sm">
-                  {isTeknisi || statusTab === 'aktif'
+                  {isTeknisi
+                    ? filtered.length === 0
+                      ? 'Belum ada job aktif.'
+                      : TEKNISI_TAB_EMPTY[teknisiTab]
+                    : statusTab === 'aktif'
                     ? 'Belum ada job aktif.'
                     : statusTab === 'review'
                       ? 'Tidak ada job yang menunggu review.'
@@ -916,8 +1123,21 @@ export function TeknisiQueueClient({ role }: { role: Role }) {
           </div>
         )}
 
+        {isTeknisi && rows.length > 0 && <TeknisiJobRowsHeader />}
         <ul className="divide-y">
           {rows.map((row) => {
+            // Teknisi: baris ringkas (Job Saya); admin/kasir: baris lengkap di bawah.
+            if (isTeknisi) {
+              return (
+                <TeknisiJobRow
+                  key={row.key}
+                  row={row}
+                  todayKey={todayKey}
+                  distance={nearest ? rowDistances.get(row.key) : undefined}
+                  distanceLoading={distancesLoading}
+                />
+              );
+            }
             const job = row.jobs[0];
             const many = row.jobs.length > 1;
             // Satu baris = satu order servis banyak AC (aturan statusnya: lihat rowStatusOf).

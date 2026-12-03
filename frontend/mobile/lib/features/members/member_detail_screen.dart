@@ -8,6 +8,7 @@ import '../../data/models/member.dart';
 import 'member_providers.dart';
 import '../../core/utils/error_message.dart';
 import '../../core/widgets/app_skeleton.dart';
+import '../../core/widgets/app_refresh.dart';
 
 class MemberDetailScreen extends ConsumerWidget {
   const MemberDetailScreen({super.key, required this.memberId, this.initial});
@@ -51,7 +52,13 @@ class MemberDetailScreen extends ConsumerWidget {
         onPressed: () => context.go('/members/$memberId/units/new'),
         child: const Icon(Icons.add),
       ),
-      body: ListView(
+      body: AppRefresh(
+        onRefresh: () async {
+          ref.invalidate(membersStreamProvider);
+          ref.invalidate(memberUnitsProvider(memberId));
+          await ref.read(memberUnitsProvider(memberId).future);
+        },
+        child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           if (member != null) _MemberCard(member: member),
@@ -114,7 +121,7 @@ class MemberDetailScreen extends ConsumerWidget {
                   ),
           ),
         ],
-      ),
+      )),
     );
   }
 

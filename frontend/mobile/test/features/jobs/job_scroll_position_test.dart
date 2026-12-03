@@ -98,7 +98,7 @@ void main() {
 
     unawaited(router.push('/jobs')); // menu bawah: Job Saya
     await _settle(tester);
-    await tester.tap(find.byType(JobQueueCard).first);
+    await tester.tap(find.byType(TeknisiJobRow).first);
     await _settle(tester);
 
     expect(_pagePosition(tester).pixels, 0);

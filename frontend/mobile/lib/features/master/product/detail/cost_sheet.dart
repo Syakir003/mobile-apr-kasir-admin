@@ -194,10 +194,10 @@ class _CostSheetState extends ConsumerState<CostSheet> {
     return [
       if (widget.buyPrice != null)
         Text.rich(TextSpan(text: 'Harga lama: ', children: [
-          TextSpan(text: formatRupiahNum(widget.buyPrice!), style: const TextStyle(fontWeight: FontWeight.w700)),
+          TextSpan(text: formatRupiahNum(widget.buyPrice!), style: const TextStyle(fontWeight: FontWeight.w600)),
         ])),
       Text.rich(TextSpan(text: 'Harga baru: ', children: [
-        TextSpan(text: formatRupiah(_value), style: const TextStyle(fontWeight: FontWeight.w700)),
+        TextSpan(text: formatRupiah(_value), style: const TextStyle(fontWeight: FontWeight.w600)),
       ])),
       const SizedBox(height: 4),
       Text(

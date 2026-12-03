@@ -8,6 +8,7 @@ import '../../core/utils/currency.dart';
 import '../../core/utils/num_parse.dart';
 import '../../core/widgets/app_filter_chip.dart';
 import '../../core/widgets/app_skeleton.dart';
+import '../../core/widgets/app_refresh.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/router/app_router.dart' show currentUserProvider;
 import '../../data/models/app_user.dart';
@@ -147,6 +148,24 @@ class _StockDetailScreenState extends ConsumerState<StockDetailScreen> {
     ref.invalidate(widget.row.kind == 'product' ? productListProvider : sparepartListProvider);
   }
 
+  /// Tarik ke bawah: muat ulang data barang, batch, dan unit (serta ringkasan stok).
+  Future<void> _reload() async {
+    final row = widget.row;
+    final batchKey = (kind: row.kind, id: row.id);
+    ref.invalidate(stockDetailProvider(_key));
+    ref.invalidate(stockBatchesProvider(batchKey));
+    ref.invalidate(stockUnitsProvider);
+    ref.invalidate(stockOverviewProvider);
+    if (ref.read(currentUserProvider).value?.role == UserRole.gudang) {
+      await ref.read(stockDetailProvider(_key).future);
+    } else {
+      await ref.read(stockBatchesProvider(batchKey).future);
+    }
+  }
+
+  /// Isi kosong/galat tetap bisa ditarik, kecuali saat tertanam di daftar lain (halaman gudang).
+  Widget _fill(bool embedded, Widget child) => embedded ? child : AppRefreshFill(child: child);
+
   Widget _warehouse() {
     final row = widget.row;
     final isProduct = row.kind == 'product';
@@ -154,14 +173,16 @@ class _StockDetailScreenState extends ConsumerState<StockDetailScreen> {
     final info = detail.value?.info ?? const <String, dynamic>{};
     return Scaffold(
       appBar: AppBar(title: Text('${info['name'] ?? row.name}', overflow: TextOverflow.ellipsis)),
-      body: detail.when(
+      body: AppRefresh(
+        onRefresh: _reload,
+        child: detail.when(
         skipLoadingOnReload: true,
         loading: () => const AppSkeletonList(),
-        error: (e, _) => AppErrorState(
+        error: (e, _) => AppRefreshFill(child: AppErrorState(
           error: e,
           title: 'Gagal memuat barang',
           onRetry: () => ref.invalidate(stockDetailProvider(_key)),
-        ),
+        )),
         data: (d) {
           final item = d.receive;
           const big = ButtonStyle(minimumSize: WidgetStatePropertyAll(Size.fromHeight(56)));
@@ -214,7 +235,7 @@ class _StockDetailScreenState extends ConsumerState<StockDetailScreen> {
             ],
           );
         },
-      ),
+      )),
     );
   }
 
@@ -278,7 +299,7 @@ class _StockDetailScreenState extends ConsumerState<StockDetailScreen> {
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
               child: _statusChips(),
             ),
-          Expanded(child: isProduct && _perUnit ? _units(row) : _batches(row)),
+          Expanded(child: AppRefresh(onRefresh: _reload, child: isProduct && _perUnit ? _units(row) : _batches(row))),
         ],
       ),
     );
@@ -300,19 +321,19 @@ class _StockDetailScreenState extends ConsumerState<StockDetailScreen> {
     final async = ref.watch(stockBatchesProvider((kind: row.kind, id: row.id)));
     return async.when(
       loading: () => AppSkeletonList(shrinkWrap: embedded, count: embedded ? 2 : 6),
-      error: (e, _) => AppErrorState(
+      error: (e, _) => _fill(embedded, AppErrorState(
         error: e,
         title: 'Gagal memuat batch',
         onRetry: () => ref.invalidate(stockBatchesProvider((kind: row.kind, id: row.id))),
-      ),
+      )),
       data: (list) {
         final active = list.where((b) => b.stock > 0).toList();
         if (active.isEmpty) {
-          return AppEmptyState(
+          return _fill(embedded, AppEmptyState(
               compact: embedded,
               icon: Icons.inventory_2_outlined,
               title: 'Belum ada batch aktif',
-              message: 'Barang ini belum punya stok.');
+              message: 'Barang ini belum punya stok.'));
         }
         return ListView.separated(
           shrinkWrap: embedded,
@@ -368,9 +389,9 @@ class _StockDetailScreenState extends ConsumerState<StockDetailScreen> {
     final async = ref.watch(stockUnitsProvider(key));
     return async.when(
       loading: () => AppSkeletonList(shrinkWrap: embedded, count: embedded ? 2 : 6),
-      error: (e, _) => AppErrorState(error: e, title: 'Gagal memuat unit', onRetry: () => ref.invalidate(stockUnitsProvider(key))),
+      error: (e, _) => _fill(embedded, AppErrorState(error: e, title: 'Gagal memuat unit', onRetry: () => ref.invalidate(stockUnitsProvider(key)))),
       data: (list) => list.isEmpty
-          ? AppEmptyState(compact: embedded, icon: Icons.qr_code_2, title: 'Tidak ada unit')
+          ? _fill(embedded, AppEmptyState(compact: embedded, icon: Icons.qr_code_2, title: 'Tidak ada unit'))
           : ListView.separated(
               shrinkWrap: embedded,
               physics: embedded ? const NeverScrollableScrollPhysics() : null,

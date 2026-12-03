@@ -9,6 +9,7 @@ import '../../data/models/app_user.dart';
 import '../../data/models/managed_user.dart';
 import 'user_providers.dart';
 import '../../core/widgets/app_skeleton.dart';
+import '../../core/widgets/app_refresh.dart';
 import '../../core/widgets/empty_state.dart';
 
 /// Daftar akun pengguna (admin). Nonaktif ditampilkan pudar tapi tetap
@@ -29,15 +30,20 @@ class UserListScreen extends ConsumerWidget {
         icon: const Icon(Icons.person_add_alt),
         label: const Text('Akun Baru'),
       ),
-      body: async.when(
+      body: AppRefresh(
+        onRefresh: () async {
+          ref.invalidate(managedUsersProvider);
+          await ref.read(managedUsersProvider.future);
+        },
+        child: async.when(
         loading: () => const AppSkeletonList(),
-        error: (e, _) => AppErrorState(error: e, title: 'Gagal memuat akun'),
+        error: (e, _) => AppRefreshFill(child: AppErrorState(error: e, title: 'Gagal memuat akun')),
         data: (users) {
           if (users.isEmpty) {
-            return const Center(
+            return AppRefreshFill(child: const Center(
               child: Text('Belum ada akun.',
                   style: TextStyle(color: AppColors.slate500)),
-            );
+            ));
           }
           return ListView.separated(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
@@ -50,7 +56,7 @@ class UserListScreen extends ConsumerWidget {
             ),
           );
         },
-      ),
+      )),
     );
   }
 }

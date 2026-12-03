@@ -15,6 +15,10 @@ class MemberListScreen extends ConsumerWidget {
     return MasterListScaffold<Member>(
       title: 'Member',
       items: items,
+      onRefresh: () async {
+        ref.invalidate(membersStreamProvider);
+        await ref.read(membersStreamProvider.future);
+      },
       titleOf: (m) => m.name,
       subtitleOf: (m) => m.phone,
       isActive: (m) => m.active,

@@ -701,6 +701,23 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       children: _outdoorLoading
           ? [_note('Memuat data Outdoor...', key: const Key('outdoor-memuat'))]
           : [
+              if (_isEdit && _outdoorId != null) ...[
+                Container(
+                  key: const Key('outdoor-tidak-bisa-lepas'),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.amberSurface,
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                    border: Border.all(color: AppColors.amberBorder),
+                  ),
+                  child: _note(
+                    'Pasangan yang sudah terpasang tidak bisa dilepas atau diganti, karena akan mengacaukan '
+                    'perhitungan stok dan modal. Di sini hanya bisa mengubah nama dan harga satuan Outdoor.',
+                    color: AppColors.amberInk,
+                  ),
+                ),
+                const SizedBox(height: kFieldGap),
+              ],
               if (canPickExisting) ...[
                 const Text('Pilih Outdoor yang sudah ada',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textInk)),

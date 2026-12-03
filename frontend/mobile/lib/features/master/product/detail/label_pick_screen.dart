@@ -4,6 +4,7 @@ import 'package:printing/printing.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/error_message.dart';
+import '../../../../core/widgets/app_refresh.dart';
 import '../../../../core/widgets/app_skeleton.dart';
 import '../../../../core/widgets/empty_state.dart';
 import '../../../stock/stock_label_pdf.dart';
@@ -60,18 +61,26 @@ class _LabelPickScreenState extends ConsumerState<LabelPickScreen> {
     final async = ref.watch(batchLabelUnitsProvider(widget.batchId));
     return Scaffold(
       appBar: AppBar(title: const Text('Cetak Label')),
-      body: async.when(
+      body: AppRefresh(
+        onRefresh: () async {
+          ref.invalidate(batchLabelUnitsProvider(widget.batchId));
+          await ref.read(batchLabelUnitsProvider(widget.batchId).future);
+        },
+        child: async.when(
         loading: () => const AppSkeletonList(),
-        error: (e, _) => AppErrorState(
+        error: (e, _) => AppRefreshFill(
+          child: AppErrorState(
           error: e,
           title: 'Gagal memuat label unit',
           onRetry: () => ref.invalidate(batchLabelUnitsProvider(widget.batchId)),
-        ),
+        )),
         data: (units) {
           if (units.isEmpty) {
-            return const AppEmptyState(
-              icon: Icons.qr_code_2,
-              title: 'Batch ini tidak punya unit untuk dicetak labelnya.',
+            return const AppRefreshFill(
+              child: AppEmptyState(
+                icon: Icons.qr_code_2,
+                title: 'Batch ini tidak punya unit untuk dicetak labelnya.',
+              ),
             );
           }
           final selected = _selected(units);
@@ -149,7 +158,7 @@ class _LabelPickScreenState extends ConsumerState<LabelPickScreen> {
             ],
           );
         },
-      ),
+      )),
     );
   }
 }

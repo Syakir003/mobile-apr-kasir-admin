@@ -6,6 +6,7 @@ import '../../core/theme/app_theme.dart';
 import '../../data/models/app_notification.dart';
 import 'notifications_providers.dart';
 import '../../core/widgets/app_skeleton.dart';
+import '../../core/widgets/app_refresh.dart';
 import '../../core/widgets/empty_state.dart';
 
 /// Daftar notifikasi in-app. Semua ditandai terbaca saat layar dibuka; ketuk
@@ -33,12 +34,17 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     final async = ref.watch(notificationsStreamProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Notifikasi')),
-      body: async.when(
+      body: AppRefresh(
+        onRefresh: () async {
+          ref.invalidate(notificationsStreamProvider);
+          await ref.read(notificationsStreamProvider.future);
+        },
+        child: async.when(
         loading: () => const AppSkeletonList(),
-        error: (e, _) => AppErrorState(error: e),
+        error: (e, _) => AppRefreshFill(child: AppErrorState(error: e)),
         data: (items) {
           if (items.isEmpty) {
-            return const _EmptyState();
+            return AppRefreshFill(child: const _EmptyState());
           }
           return ListView.separated(
             padding: const EdgeInsets.symmetric(vertical: 8),
@@ -48,7 +54,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
             itemBuilder: (_, i) => _NotificationTile(item: items[i]),
           );
         },
-      ),
+      )),
     );
   }
 }

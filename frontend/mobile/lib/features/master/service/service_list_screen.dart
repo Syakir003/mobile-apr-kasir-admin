@@ -17,6 +17,10 @@ class ServiceListScreen extends ConsumerWidget {
       title: 'Jasa',
       items: items,
       onOpen: () => ref.invalidate(serviceListProvider),
+      onRefresh: () async {
+        ref.invalidate(serviceListProvider);
+        await ref.read(serviceListProvider.future);
+      },
       titleOf: (s) => s.name,
       subtitleOf: (s) => '${s.category} • ${formatRupiah(s.basePrice)}',
       isActive: (s) => s.active,
