@@ -9,7 +9,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarCheck,
   CalendarX,
-  ChevronRight,
   ClipboardList,
   Clock,
   Droplets,
@@ -331,125 +330,6 @@ function weekRange(key: string): [string, string] {
 }
 const shortDay = (key: string) =>
   new Intl.DateTimeFormat('id-ID', { timeZone: 'UTC', day: '2-digit', month: 'short' }).format(keyToUtc(key));
-
-/** Jadwal ringkas di baris Job Saya: "Hari ini", "Besok", "Kemarin", atau tanggal (tahun hanya bila beda tahun). */
-function scheduleText(date: string | null | undefined, todayKey: string): string {
-  if (!date) return 'Tanpa jadwal';
-  const key = wibDateKey(date);
-  if (key === todayKey) return 'Hari ini';
-  if (key === addDaysKey(todayKey, 1)) return 'Besok';
-  if (key === addDaysKey(todayKey, -1)) return 'Kemarin';
-  return key.slice(0, 4) === todayKey.slice(0, 4) ? shortDay(key) : formatDate(date);
-}
-
-// Kolom baris Job Saya (>= sm): pelanggan | unit · pekerjaan | lokasi | jadwal | tanda | panah. Di layar sempit baris
-// bertumpuk seperti app mobile.
-const TEKNISI_GRID =
-  'sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1.4fr)_6.5rem_minmax(0,7rem)_1rem] sm:items-center sm:gap-4';
-const TAG_CLASS = 'rounded-md px-1.5 py-0.5 text-[11px] font-semibold leading-4';
-
-function TeknisiJobRowsHeader() {
-  return (
-    <div className={cn('hidden border-b bg-muted/40 px-5 py-2 text-xs font-medium text-muted-foreground', TEKNISI_GRID)}>
-      <span>Pelanggan</span>
-      <span>Unit · Pekerjaan</span>
-      <span>Lokasi</span>
-      <span>Jadwal</span>
-      <span aria-hidden />
-      <span aria-hidden />
-    </div>
-  );
-}
-
-/** Baris ringkas Job Saya (teknisi, tab Aktif = ditugaskan + sedang dikerjakan): satu baris = satu order (servis banyak AC = satu baris untuk seluruh unit). */
-function TeknisiJobRow({
-  row,
-  todayKey,
-  distance,
-  distanceLoading,
-}: {
-  row: QueueRow;
-  todayKey: string;
-  /** Jarak ke toko (hanya saat urutan "Terdekat dari Toko"). */
-  distance?: RowDistance;
-  distanceLoading: boolean;
-}) {
-  const job = row.jobs[0];
-  const many = row.jobs.length > 1;
-  const customer = job.member?.name || 'Order servis';
-  const unit = many ? `${row.jobs.length} unit AC` : unitName(job);
-  const locations = rowLocations(row);
-  const location = locations.length
-    ? `${locations[0]}${locations.length > 1 ? ` (+${locations.length - 1} lokasi lain)` : ''}`
-    : '';
-  const scheduled = row.jobs.find((j) => j.scheduledDate)?.scheduledDate ?? null;
-  const today = !!scheduled && wibDateKey(scheduled) === todayKey;
-  // Dikembalikan admin: catatan review masih ada dan job belum diajukan ulang (pengajuan ulang mengosongkannya).
-  const sentBack = row.jobs.some((j) => !!j.reviewNote?.trim() && j.status !== 'menunggu_review');
-  const complaint = row.jobs.some((j) => j.complaintOfJobId);
-  const working = rowStatusOf(row) === 'sedang_dikerjakan';
-  return (
-    <li>
-      <Link
-        href={`/teknisi/jobs/${job.id}`}
-        className={cn(
-          'flex items-start gap-3 px-4 py-2.5 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-5',
-          TEKNISI_GRID,
-        )}
-      >
-        <div className="min-w-0 flex-1 space-y-0.5 sm:contents">
-          <p className="truncate text-sm font-semibold">{customer}</p>
-          <p className="truncate text-xs text-muted-foreground sm:text-sm">
-            {unit} · {typeMeta(job.type).label}
-          </p>
-          <p
-            className={cn(
-              'flex min-w-0 items-center gap-1 text-xs text-muted-foreground sm:text-sm',
-              !location && 'hidden sm:flex',
-            )}
-          >
-            {location && (
-              <>
-                <MapPin className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                <span className="truncate">{location}</span>
-              </>
-            )}
-          </p>
-        </div>
-        <div className="flex shrink-0 flex-col items-end gap-1 sm:contents">
-          <span className={cn('text-xs font-semibold sm:text-sm', today ? 'text-primary' : 'text-foreground')}>
-            {scheduleText(scheduled, todayKey)}
-          </span>
-          <span className="flex flex-wrap items-center justify-end gap-1 sm:justify-start">
-            {working && (
-              <span
-                className={cn(
-                  TAG_CLASS,
-                  'bg-status-warning/15 text-status-warning-foreground dark:text-status-warning',
-                )}
-              >
-                Dikerjakan
-              </span>
-            )}
-            {sentBack && <span className={cn(TAG_CLASS, 'bg-destructive/10 text-destructive')}>Dikembalikan</span>}
-            {complaint && (
-              <span
-                className={cn(
-                  TAG_CLASS,
-                  'bg-status-warning/15 text-status-warning-foreground dark:text-status-warning',
-                )}
-              >
-                Komplain
-              </span>
-            )}
-            {distance && <DistanceBadge d={distance} loading={distanceLoading} />}
-          </span>
-        </div>
-        <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground sm:mt-0" aria-hidden="true" />
-      </Link>
-    </li>
-  );
-}
 
 // 'all' | 'today' | 'tomorrow' | 'week' | tanggal tertentu (YYYY-MM-DD) dari pemilih tanggal. Yang disaring: jadwal job.
 type DayFilter = string;
@@ -1123,21 +1003,8 @@ export function TeknisiQueueClient({ role }: { role: Role }) {
           </div>
         )}
 
-        {isTeknisi && rows.length > 0 && <TeknisiJobRowsHeader />}
         <ul className="divide-y">
           {rows.map((row) => {
-            // Teknisi: baris ringkas (Job Saya); admin/kasir: baris lengkap di bawah.
-            if (isTeknisi) {
-              return (
-                <TeknisiJobRow
-                  key={row.key}
-                  row={row}
-                  todayKey={todayKey}
-                  distance={nearest ? rowDistances.get(row.key) : undefined}
-                  distanceLoading={distancesLoading}
-                />
-              );
-            }
             const job = row.jobs[0];
             const many = row.jobs.length > 1;
             // Satu baris = satu order servis banyak AC (aturan statusnya: lihat rowStatusOf).

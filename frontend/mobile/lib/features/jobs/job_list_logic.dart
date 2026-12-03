@@ -1,4 +1,3 @@
-import '../../core/utils/tanggal.dart';
 import '../../data/models/job_distance.dart';
 import '../../data/models/technician_job.dart';
 
@@ -186,14 +185,3 @@ TeknisiTab? teknisiTabOf(List<TechnicianJob> row) => switch (rowStatus(row)) {
       JobStatus.selesai || JobStatus.dibatalkan => null,
     };
 
-/// Jadwal ringkas di baris Job Saya: "Hari ini", "Besok", "Kemarin", atau tanggal (tahun hanya bila beda tahun).
-String scheduleText(DateTime? d, String todayKey) {
-  if (d == null) return 'Tanpa jadwal';
-  final key = dayKey(d);
-  if (key == todayKey) return 'Hari ini';
-  if (key == addDaysKey(todayKey, 1)) return 'Besok';
-  if (key == addDaysKey(todayKey, -1)) return 'Kemarin';
-  final l = d.toLocal();
-  final text = formatTanggalSingkat(l);
-  return l.year.toString() == todayKey.substring(0, 4) ? text.replaceFirst(RegExp(r' \d{4}$'), '') : text;
-}
