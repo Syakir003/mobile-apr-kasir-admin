@@ -79,7 +79,6 @@ class ProductCard extends StatelessWidget {
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                    fontFamily: AppFonts.display,
                                     fontSize: 15,
                                     height: 1.28,
                                     fontWeight: FontWeight.w600,
@@ -113,9 +112,8 @@ class ProductCard extends StatelessWidget {
                                 child: Text(
                                   formatRupiah(_p.sellPrice),
                                   style: const TextStyle(
-                                    fontFamily: AppFonts.mono,
                                     fontSize: 16,
-                                    fontWeight: FontWeight.w700,
+                                    fontWeight: FontWeight.w600,
                                     color: AppColors.textInk,
                                   ),
                                 ),
@@ -158,7 +156,7 @@ class ProductCard extends StatelessWidget {
         style: muted,
         children: [
           if (sku.isNotEmpty)
-            TextSpan(text: sku, style: const TextStyle(fontFamily: AppFonts.mono, fontSize: 11)),
+            TextSpan(text: sku, style: const TextStyle(fontSize: 11)),
           if (sku.isNotEmpty && rest.isNotEmpty) const TextSpan(text: ' • '),
           if (rest.isNotEmpty) TextSpan(text: rest.join(' • ')),
         ],
@@ -398,7 +396,6 @@ class _OutdoorBlock extends StatelessWidget {
                       child: Text(
                         outdoor.name,
                         style: const TextStyle(
-                          fontFamily: AppFonts.display,
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
                           color: AppColors.textInk,

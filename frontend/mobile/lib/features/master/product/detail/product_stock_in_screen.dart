@@ -213,7 +213,7 @@ class _ProductStockInScreenState extends ConsumerState<ProductStockInScreen> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         children: [
-          Text(p.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.textInk)),
+          Text(p.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.textInk)),
           const SizedBox(height: 4),
           Text(
             p.isPackage

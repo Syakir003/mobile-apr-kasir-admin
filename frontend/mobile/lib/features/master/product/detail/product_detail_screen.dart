@@ -246,7 +246,6 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                       TextSpan(
                         text: modalText,
                         style: TextStyle(
-                            fontFamily: modalBatch.buyPrice == null || modalText == '-' ? null : AppFonts.mono,
                             fontWeight: FontWeight.w600,
                             color: AppColors.textInk),
                       ),
@@ -277,7 +276,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                   ),
                   Text('${b.stock.round()} unit',
                       key: Key('batch-stok-${b.id}'),
-                      style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textInk)),
+                      style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.textInk)),
                   TextButton.icon(
                     key: Key('batch-label-${b.id}'),
                     onPressed: () => _openLabels(b.id, b.unitRole),
