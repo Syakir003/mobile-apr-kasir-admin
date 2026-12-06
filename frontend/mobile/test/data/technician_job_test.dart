@@ -24,11 +24,14 @@ void main() {
     });
   });
 
-  test('jobTypeLabel memetakan jenis dikenal & fallback apa adanya', () {
+  test('jobTypeLabel memetakan jenis dikenal & membesarkan huruf pertama jenis bebas', () {
     expect(jobTypeLabel('pemasangan'), 'Pemasangan');
     expect(jobTypeLabel('cuci'), 'Cuci AC');
     expect(jobTypeLabel('maintenance'), 'Maintenance');
-    expect(jobTypeLabel('khusus'), 'khusus');
+    expect(jobTypeLabel('khusus'), 'Khusus'); // jenis bebas: huruf pertama dibesarkan
+    expect(jobTypeLabel('pasang'), 'Pasang');
+    expect(jobTypeLabel('  cuci filter '), 'Cuci filter');
+    expect(jobTypeLabel('Bongkar Pasang'), 'Bongkar Pasang');
     expect(jobTypeLabel(''), 'Pekerjaan');
   });
 

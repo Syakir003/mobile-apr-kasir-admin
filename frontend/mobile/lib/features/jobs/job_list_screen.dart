@@ -16,6 +16,7 @@ import '../notifications/notification_bell.dart';
 import 'job_list_logic.dart';
 import 'job_list_pdf.dart' show unitTypeText;
 import 'job_providers.dart';
+import 'job_tech_card.dart';
 import '../../core/widgets/app_refresh.dart';
 import '../../core/widgets/app_skeleton.dart';
 import '../../core/widgets/empty_state.dart';
@@ -136,10 +137,29 @@ class _JobListScreenState extends ConsumerState<JobListScreen> {
     }).toString());
   }
 
-  void _resetFilters() => setState(() {
-        _search.clear();
-        _dayFilter = 'all';
-      });
+  /// Ringkasan filter di baris jumlah, mis. " · Besok · Terdekat dari Toko" ('' bila tak ada filter hari/urutan).
+  String _filterSummary() {
+    final parts = [
+      switch (_dayFilter) {
+        'all' => null,
+        'today' => 'Hari ini',
+        'tomorrow' => 'Besok',
+        'week' => 'Minggu ini',
+        final d => formatTanggalSingkat(DateTime.parse(d)),
+      },
+      if (_nearest) 'Terdekat dari Toko',
+    ].whereType<String>();
+    return parts.isEmpty ? '' : ' · ${parts.join(' · ')}';
+  }
+
+  void _resetFilters() {
+    // Teknisi: urutan "Terdekat dari Toko" ikut dibatalkan (admin/kasir tidak berubah).
+    if (_nearest && ref.read(currentUserProvider).value?.role == UserRole.teknisi) _setNearest(false);
+    setState(() {
+      _search.clear();
+      _dayFilter = 'all';
+    });
+  }
 
   /// Tombol muat ulang dan tarik ke bawah: daftar job diambil lagi, jarak ikut dihitung ulang.
   Future<void> _reload() async {
@@ -164,66 +184,63 @@ class _JobListScreenState extends ConsumerState<JobListScreen> {
 
   /// Tab status teknisi (Aktif | Menunggu Review) beserta jumlah baris tiap tab pada filter aktif.
   Widget _teknisiTabs(Map<TeknisiTab, int>? counts) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(color: AppColors.slate100, borderRadius: BorderRadius.circular(AppRadius.sm)),
-      child: Row(children: [
-        for (final t in TeknisiTab.values)
-          Expanded(
-            child: Semantics(
-              selected: _tab == t,
-              button: true,
-              child: Material(
-                color: _tab == t ? Colors.white : Colors.transparent,
-                elevation: _tab == t ? 1 : 0,
-                shadowColor: Colors.black26,
-                borderRadius: BorderRadius.circular(AppRadius.sm - 2),
-                child: InkWell(
-                  key: Key('job-tab-${t.name}'),
-                  borderRadius: BorderRadius.circular(AppRadius.sm - 2),
-                  onTap: () => setState(() => _tab = t),
-                  child: SizedBox(
-                    height: 36,
-                    child: Center(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            Text(t.label,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: _tab == t ? AppColors.tealDeep : AppColors.slate600,
-                                )),
-                            if (counts != null) ...[
-                              const SizedBox(width: 4),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6),
-                                decoration: BoxDecoration(
-                                  color: _tab == t ? AppColors.tealDeep : AppColors.slate200,
-                                  borderRadius: BorderRadius.circular(9),
-                                ),
-                                child: Text('${counts[t] ?? 0}',
+    // Material (bukan Container berlatar) supaya isian segmen terpilih (Ink) tergambar di atas abu-abunya.
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Material(
+        color: AppColors.slate100,
+        borderRadius: BorderRadius.circular(AppRadius.md - 2),
+        child: Padding(
+          padding: const EdgeInsets.all(3),
+          child: Row(children: [
+            for (final t in TeknisiTab.values)
+              Expanded(
+                child: Semantics(
+                  selected: _tab == t,
+                  button: true,
+                  child: InkWell(
+                    key: Key('job-tab-${t.name}'),
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                    onTap: () => setState(() => _tab = t),
+                    child: Ink(
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: _tab == t ? Colors.white : Colors.transparent,
+                        borderRadius: BorderRadius.circular(AppRadius.sm),
+                        border: Border.all(color: _tab == t ? const Color(0xFFD5DFDD) : Colors.transparent),
+                      ),
+                      child: Center(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              Text(t.label,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: _tab == t ? AppColors.tealDeep : AppColors.slate500,
+                                  )),
+                              if (counts != null) ...[
+                                const SizedBox(width: 6),
+                                Text('${counts[t] ?? 0}',
                                     style: TextStyle(
-                                      fontSize: 11,
-                                      height: 1.6,
-                                      fontWeight: FontWeight.w600,
-                                      color: _tab == t ? Colors.white : AppColors.slate600,
+                                      fontSize: 14,
+                                      fontWeight: _tab == t ? FontWeight.w700 : FontWeight.w500,
+                                      color: _tab == t ? AppColors.tealDeep : AppColors.slate500,
                                     )),
-                              ),
-                            ],
-                          ]),
+                              ],
+                            ]),
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ),
-      ]),
+          ]),
+        ),
+      ),
     );
   }
 
@@ -318,7 +335,15 @@ class _JobListScreenState extends ConsumerState<JobListScreen> {
                   selected: _nearest,
                   onTap: () => _setNearest(!_nearest),
                 ),
-                const SizedBox(width: 16),
+                if (isTeknisi)
+                  Container(
+                    width: 1,
+                    height: 22,
+                    margin: const EdgeInsets.symmetric(horizontal: 8),
+                    color: AppColors.hairline,
+                  )
+                else
+                  const SizedBox(width: 16),
                 AppFilterChip(label: 'Semua Hari', selected: _dayFilter == 'all', onTap: () => setState(() => _dayFilter = 'all')),
                 const SizedBox(width: 8),
                 AppFilterChip(
@@ -376,7 +401,7 @@ class _JobListScreenState extends ConsumerState<JobListScreen> {
                 }
 
                 final header = _nearest ? _distanceSummary(rows, distances, distIds, isTeknisi) : null;
-                final filtersActive = term.isNotEmpty || _dayFilter != 'all';
+                final filtersActive = term.isNotEmpty || _dayFilter != 'all' || (isTeknisi && _nearest);
                 if (rows.isEmpty) {
                   return AppRefreshFill(
                     child: isTeknisi && !filtersActive
@@ -395,7 +420,7 @@ class _JobListScreenState extends ConsumerState<JobListScreen> {
                       return SizedBox(
                         height: 36,
                         child: Row(children: [
-                          Text('${rows.length} job',
+                          Text('${rows.length} job${isTeknisi ? _filterSummary() : ''}',
                               key: const Key('job-count'),
                               style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.slate600)),
                           const Spacer(),
@@ -413,6 +438,7 @@ class _JobListScreenState extends ConsumerState<JobListScreen> {
                     if (header != null && i == 1) return header;
                     final row = rows[i - firstRow];
                     final d = distances[row];
+                    if (isTeknisi) return JobTechCard(group: row, distance: d, distanceLoading: _loadingDist);
                     return JobQueueCard(
                       group: row,
                       showStaff: !isTeknisi,

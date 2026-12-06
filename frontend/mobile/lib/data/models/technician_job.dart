@@ -28,7 +28,7 @@ enum JobStatus {
 }
 
 /// Jenis pekerjaan. Nilai bebas (checkout hanya membuat 'pemasangan'); label
-/// Indonesia dipetakan untuk yang dikenal, sisanya ditampilkan apa adanya.
+/// Indonesia dipetakan untuk yang dikenal, sisanya ditampilkan dengan huruf pertama besar.
 String jobTypeLabel(String type) => switch (type) {
       'pemasangan' => 'Pemasangan',
       'perbaikan' => 'Perbaikan',
@@ -37,8 +37,14 @@ String jobTypeLabel(String type) => switch (type) {
       'maintenance' => 'Maintenance',
       'bongkar' => 'Bongkar',
       'bongkar_pasang' => 'Bongkar Pasang',
-      _ => type.isEmpty ? 'Pekerjaan' : type,
+      _ => _capitalized(type),
     };
+
+/// Jenis bebas (diketik admin, mis. "pasang") tampil dengan huruf pertama besar; isi lainnya tidak diubah.
+String _capitalized(String type) {
+  final t = type.trim();
+  return t.isEmpty ? 'Pekerjaan' : '${t[0].toUpperCase()}${t.substring(1)}';
+}
 
 // Kolom timestamptz Postgres tiba sebagai string ISO-8601 lewat PostgREST.
 DateTime? _toDate(Object? v) => switch (v) {

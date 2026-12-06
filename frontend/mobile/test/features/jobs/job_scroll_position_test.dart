@@ -7,8 +7,8 @@ import 'package:epos_ac/data/models/job_finding.dart';
 import 'package:epos_ac/data/models/material_request.dart';
 import 'package:epos_ac/data/models/technician_job.dart';
 import 'package:epos_ac/features/jobs/job_detail_screen.dart';
-import 'package:epos_ac/features/jobs/job_list_screen.dart';
 import 'package:epos_ac/features/jobs/job_providers.dart';
+import 'package:epos_ac/features/jobs/job_tech_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -98,7 +98,7 @@ void main() {
 
     unawaited(router.push('/jobs')); // menu bawah: Job Saya
     await _settle(tester);
-    await tester.tap(find.byType(JobQueueCard).first);
+    await tester.tap(find.byType(JobTechCard).first);
     await _settle(tester);
 
     expect(_pagePosition(tester).pixels, 0);

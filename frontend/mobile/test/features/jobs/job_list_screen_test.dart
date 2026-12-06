@@ -4,6 +4,7 @@ import 'package:epos_ac/data/models/job_distance.dart';
 import 'package:epos_ac/data/models/technician_job.dart';
 import 'package:epos_ac/features/jobs/job_list_screen.dart';
 import 'package:epos_ac/features/jobs/job_providers.dart';
+import 'package:epos_ac/features/jobs/job_tech_card.dart';
 import 'package:epos_ac/features/notifications/notifications_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,6 +25,9 @@ TechnicianJob _job({
   String? reviewNote,
   String type = 'pemasangan',
   DateTime? scheduledDate,
+  DateTime? createdAt,
+  String? complaintOfJobId,
+  String unitParts = '',
 }) {
   return TechnicianJob(
     id: id,
@@ -43,6 +47,9 @@ TechnicianJob _job({
     findingsSentAt: findingsSentAt,
     reviewNote: reviewNote,
     scheduledDate: scheduledDate,
+    createdAt: createdAt,
+    complaintOfJobId: complaintOfJobId,
+    unitParts: unitParts,
   );
 }
 
@@ -275,7 +282,7 @@ void main() {
             if (find.text(n).evaluate().isNotEmpty) n
         ].join(',');
     expect(names(), 'Andi,Bayu,Citra,Dodi');
-    expect(find.byType(JobQueueCard), findsNWidgets(4)); // kartu lama, bukan baris ringkas
+    expect(find.byType(JobTechCard), findsNWidgets(4)); // kartu teknisi bertingkat
     expect(find.descendant(of: find.byKey(const Key('job-tab-aktif')), matching: find.text('4')), findsOneWidget);
     expect(find.descendant(of: find.byKey(const Key('job-tab-review')), matching: find.text('1')), findsOneWidget);
 
@@ -295,5 +302,101 @@ void main() {
     await tester.tap(find.byKey(const Key('job-tab-review')));
     await tester.pumpAndSettle();
     expect(find.text('Tidak ada job yang menunggu review.'), findsOneWidget);
+  });
+
+  testWidgets('teknisi: kartu memuat semua isi (nama, unit, rincian, lokasi, catatan, jenis, jadwal, masuk) dan status', (tester) async {
+    final now = DateTime.now();
+    await tester.pumpWidget(_wrap(
+      user: teknisi,
+      jobs: [
+        _job(
+          id: 'j1',
+          status: JobStatus.assigned,
+          member: 'PK Melati',
+          brand: 'Daikin',
+          model: 'Inverter 1 PK',
+          unitParts: 'split • Ruang tamu',
+          workAddress: 'Jl. Industri Persada Blok 5',
+          notes: 'Pending, penawaran ulang',
+          type: 'pasang', // jenis bebas ketikan admin
+          scheduledDate: DateTime(now.year, now.month, now.day + 3),
+          createdAt: DateTime(2026, 11, 24, 16, 43),
+        ),
+      ],
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('PK Melati'), findsOneWidget);
+    expect(find.text('Ditugaskan'), findsOneWidget); // badge status (tab hanya Aktif / Menunggu Review)
+    expect(find.text('Daikin Inverter 1 PK'), findsOneWidget);
+    expect(find.text('split • Ruang tamu'), findsOneWidget);
+    expect(find.text('Jl. Industri Persada Blok 5'), findsOneWidget);
+    expect(find.text('Catatan: Pending, penawaran ulang'), findsOneWidget);
+    expect(find.textContaining('Pasang · Jadwal', findRichText: true), findsOneWidget); // huruf pertama dibesarkan
+    expect(find.text('Masuk 24 Nov 2026 16.43'), findsOneWidget);
+    expect(find.byKey(const Key('late-days')), findsNothing); // jadwal masih ke depan
+    expect(find.byKey(const Key('complaint-badge')), findsNothing);
+  });
+
+  testWidgets('teknisi: jadwal lewat = "terlambat N hari" merah; komplain berbadge; menunggu review tidak terlambat', (tester) async {
+    final now = DateTime.now();
+    final twoDaysAgo = DateTime(now.year, now.month, now.day - 2);
+    await tester.pumpWidget(_wrap(
+      user: teknisi,
+      jobs: [
+        _job(id: 'a', status: JobStatus.assigned, member: 'Telat', orderId: 'o1', scheduledDate: twoDaysAgo, complaintOfJobId: 'x'),
+      ],
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('terlambat 2 hari'), findsOneWidget);
+    expect(find.byKey(const Key('complaint-badge')), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(_wrap(
+      user: teknisi,
+      jobs: [_job(id: 'b', status: JobStatus.menungguReview, member: 'Review', orderId: 'o2', scheduledDate: twoDaysAgo)],
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('job-tab-review')));
+    await tester.pumpAndSettle();
+    expect(find.text('Review'), findsOneWidget);
+    expect(find.byKey(const Key('late-days')), findsNothing); // sudah diajukan selesai
+  });
+
+  testWidgets('teknisi: urutan Terdekat tampil di baris jumlah dan Reset membatalkannya', (tester) async {
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        currentUserProvider.overrideWith((ref) => Stream.value(teknisi)),
+        jobsForCurrentUserProvider.overrideWith((ref) => Future.value([_job(id: 'j1', status: JobStatus.assigned, member: 'Dekat')])),
+        notificationsStreamProvider.overrideWith((ref) => Stream.value(const [])),
+        jobDistancesCallerProvider.overrideWithValue((ids) async => JobDistancesResult.fromJson({
+              'pending': 0,
+              'items': [
+                {'jobId': 'j1', 'km': 3.4, 'state': 'ok', 'precision': 'titik'},
+              ],
+            })),
+      ],
+      child: const MaterialApp(home: JobListScreen()),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('job-sort-nearest')));
+    await tester.pumpAndSettle();
+    expect(find.text('1 job · Terdekat dari Toko'), findsOneWidget);
+    expect(find.text('± 3,4 km dari toko'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('job-reset')));
+    await tester.pumpAndSettle();
+    expect(find.text('1 job'), findsOneWidget);
+    expect(find.text('± 3,4 km dari toko'), findsNothing);
+  });
+
+  test('lateDays: hari kalender, tidak negatif; jobBadgeColors membedakan Ditugaskan dan Menunggu Review', () {
+    final now = DateTime(2026, 12, 7, 15, 30);
+    expect(lateDays(DateTime(2026, 12, 7, 8), now), 0); // hari ini
+    expect(lateDays(DateTime(2026, 12, 8), now), 0); // besok
+    expect(lateDays(DateTime(2026, 12, 6, 23, 59), now), 1);
+    expect(lateDays(DateTime(2026, 11, 30), now), 7);
+    expect(jobBadgeColors(JobStatus.assigned).$1, isNot(jobBadgeColors(JobStatus.menungguReview).$1));
   });
 }
