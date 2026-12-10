@@ -13,8 +13,7 @@ import { apiClient, ApiError } from '@/lib/api-client';
 import { formatRupiah } from '@/lib/format';
 import { optionalNumberField, trimmedOrUndefined } from '@/lib/form-number';
 import { phoneError } from '@/lib/phone';
-import { checkAddress, fixAddress } from '@/lib/address-check';
-import { AddressHint } from '@/components/address-hint';
+import { fixAddress } from '@/lib/address-check';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { LoadingBlock } from '@/components/query-state';
@@ -238,7 +237,8 @@ type CheckoutResult = CheckoutOkResult | CheckoutConfirmResult;
 const checkoutSchema = z
   .object({
     name: z.string().min(1, 'Wajib diisi'),
-    phone: z.string().min(1, 'Wajib diisi'),
+    // Opsional (2026-12): kosong = pelanggan tanpa HP. Yang diisi tetap dicek formatnya di onSubmit.
+    phone: z.string(),
     address: z.string().optional(),
     discount: optionalNumberField,
     discountReason: z.string().optional(),
@@ -598,7 +598,7 @@ export default function PosPage() {
       roomLocation: '',
       packageId: undefined,
       catalogPriced: true,
-      // Harga wajib diisi kasir, jangan lolos Rp0 (lihat productNeedsInput).
+      // Harga belum ada: ditandai supaya kasir mengisinya; dikosongkan = Rp 0 (lihat productNeedsInput).
       priceNeedsInput: productNeedsInput(p, price),
     });
   }
@@ -884,9 +884,8 @@ export default function PosPage() {
   const taxAmount = Math.round((taxBase * taxPercentPreview) / 100);
   const grandTotal = taxBase + taxAmount + transportFeePreview;
   const discountExceeds = discountPreview > subtotal;
-  // BARU (v2, 2026-09-30) — baris "Indoor saja" yang harganya belum diisi
-  // kasir gak boleh lolos checkout (defaultnya Rp0, itu bukan harga jual
-  // beneran, lihat addIndoorOnlyLine).
+  // Baris yang harganya belum diisi kasir. Sejak 2026-12 TIDAK memblokir checkout: harga kosong dihitung Rp 0
+  // (keputusan Dennis); hanya ditampilkan sebagai pengingat di ringkasan.
   const hasUnpricedLine = lines.some((l) => l.priceNeedsInput && l.unitPrice <= 0);
 
   // Info stok sparepart di keranjang. Stok & pemakaian dihitung dalam satuan
@@ -977,8 +976,10 @@ export default function PosPage() {
           // tidak lagi dikirim — server menghitungnya dari tipe member di
           // database. Yang dikirim cuma harga manual (unit satuan, Outdoor
           // pasangan) dan harga yang diketik kasir.
+          // Harga yang belum diisi (priceNeedsInput) ikut dikirim sebagai Rp 0, supaya server tidak
+          // menolaknya karena harga katalog/tipe pembeli belum ada.
           unitPriceOverride:
-            l.kind === 'product' && (!l.catalogPriced || l.priceEdited) ? l.unitPrice : undefined,
+            l.kind === 'product' && (!l.catalogPriced || l.priceEdited || l.priceNeedsInput) ? l.unitPrice : undefined,
           saleKind: l.kind === 'sparepart' ? l.saleKind : undefined,
           // BARU (Point 2, 2026-09-23) — baris Outdoor mode Unit Lengkap
           // nunjuk index baris Indoor pasangannya, biar server maksa
@@ -1049,26 +1050,14 @@ export default function PosPage() {
       form.setError('phone', { message: phoneErr });
       return;
     }
-    // Alamat (bila diisi/diubah) wajib menyebut kabupaten/kota: lib/address-check. Alamat member lama yang tidak diubah
-    // tidak diperiksa. Kolom ini opsional: kosong boleh (pelanggan walk-in).
-    const addr = (values.address ?? '').trim();
-    if (addr !== (selectedMember?.address ?? '').trim()) {
-      const c = checkAddress(addr);
-      if (c.blocking) {
-        form.setError('address', { message: c.blocking });
-        return;
-      }
-    }
+    // Alamat penjualan bebas & opsional (2026-12): boleh sekadar kota/kecamatan, tidak diperiksa kabupaten/kotanya.
+    // Form Terima Servis & member tetap memeriksanya.
     if (lines.length === 0) {
       toast.error('Keranjang masih kosong.');
       return;
     }
     if (discountExceeds) {
       toast.error('Diskon melebihi subtotal.');
-      return;
-    }
-    if (hasUnpricedLine) {
-      toast.error('Ada barang di keranjang yang harganya belum diisi.');
       return;
     }
     checkoutMutation.mutate(values);
@@ -1452,7 +1441,7 @@ export default function PosPage() {
                     <FormItem>
                       <FormLabel>Nomor HP</FormLabel>
                       <FormControl>
-                        <Input placeholder="Mis. 0855xxxxxxxx atau 62855xxxxxxxx" {...field} />
+                        <Input placeholder="Opsional, mis. 0855xxxxxxxx" {...field} />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -1465,12 +1454,8 @@ export default function PosPage() {
                     <FormItem>
                       <FormLabel>Alamat</FormLabel>
                       <FormControl>
-                        <Textarea rows={2} placeholder="Opsional" {...field} />
+                        <Textarea rows={2} placeholder="Opsional, boleh singkat (mis. Gresik)" {...field} />
                       </FormControl>
-                      {/* Petunjuk hanya muncul bila alamat diubah dari data member yang tersimpan. */}
-                      {(field.value ?? '').trim() !== (selectedMember?.address ?? '').trim() && (
-                        <AddressHint value={field.value} hideBlocking={!!form.formState.errors.address} />
-                      )}
                       <FormMessage />
                     </FormItem>
                   )}
@@ -1568,7 +1553,7 @@ export default function PosPage() {
                               {/* Unit satuan dari paket (Indoor/Outdoor saja) */}
                               {line.priceNeedsInput && line.unitPrice <= 0 && (
                                 <p className="mt-0.5 text-xs text-status-warning-foreground">
-                                  Wajib diisi manual sebelum checkout.
+                                  Belum diisi. Kalau dikosongkan, dihitung Rp 0.
                                 </p>
                               )}
                             </div>
@@ -1797,8 +1782,8 @@ export default function PosPage() {
                     <p className="mt-1 text-xs text-destructive">Diskon melebihi subtotal.</p>
                   )}
                   {hasUnpricedLine && (
-                    <p className="mt-1 text-xs text-destructive">
-                      Ada unit satuan (Indoor/Outdoor saja) yang harganya belum diisi.
+                    <p className="mt-1 text-xs text-status-warning-foreground">
+                      Ada barang yang harganya belum diisi, dihitung Rp 0.
                     </p>
                   )}
                 </div>
@@ -1816,7 +1801,7 @@ export default function PosPage() {
               size="lg"
               className="w-full"
               disabled={
-                checkoutMutation.isPending || lines.length === 0 || discountExceeds || hasUnpricedLine
+                checkoutMutation.isPending || lines.length === 0 || discountExceeds
               }
             >
               {checkoutMutation.isPending ? 'Memproses...' : 'Buat Transaksi'}

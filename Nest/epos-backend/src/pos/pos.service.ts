@@ -113,7 +113,7 @@ export class PosService {
           const created = await this.members.findOrCreate(
             tx,
             dto.customer.name,
-            dto.customer.phone,
+            dto.customer.phone ?? '',
             dto.customer.address,
             dto.customer.priceTier,
           );
@@ -273,15 +273,15 @@ export class PosService {
         });
 
         const singleUnitIndexes = new Set(findSingleUnitLineIndexes(dto.items, pairInfo));
-        // Unit satuan dari paket: harga WAJIB jelas (> 0), dari kasir
-        // (override) ATAU dari Harga Satuan Ritel di Master Produk. Tanpa ini,
-        // Indoor saja bisa kejual pakai harga paket penuh atau Outdoor saja
-        // Rp0. Harga Satuan cuma ada untuk Ritel; Installer/Reseller tetap
-        // diisi kasir.
+        // Unit satuan dari paket: harga dari kasir (override) ATAU dari Harga
+        // Satuan Ritel di Master Produk. Tanpa keduanya ditolak, supaya Indoor
+        // saja tidak kejual pakai harga paket penuh. Sejak 2026-12 kasir boleh
+        // mengosongkan harga = override 0 (Rp 0) yang dikirim eksplisit.
+        // Harga Satuan cuma ada untuk Ritel; Installer/Reseller diisi kasir.
         const singleDbPrice = new Map<number, number>();
         for (const idx of singleUnitIndexes) {
           const it = dto.items[idx];
-          if (it.unitPriceOverride !== undefined && it.unitPriceOverride > 0) continue;
+          if (it.unitPriceOverride !== undefined) continue;
           const dbPrice = isNonRetail(tier) ? undefined : singlePriceById.get(it.refId);
           if (dbPrice === undefined) {
             throw new BadRequestException(

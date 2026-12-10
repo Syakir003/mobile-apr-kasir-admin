@@ -11,7 +11,6 @@ import 'pos_providers.dart';
 import '../jobs/technician_multi_picker.dart';
 import '../../core/utils/address_check.dart';
 import '../../core/utils/error_message.dart';
-import '../../core/widgets/address_hint.dart';
 import '../../core/widgets/form_field.dart';
 import '../../core/widgets/form_scaffold.dart';
 import '../../core/widgets/app_card.dart';
@@ -83,9 +82,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
 
   String? _requiredValidator(String? v) =>
       (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null;
-
-  // Alamat (bila diisi/diubah) wajib menyebut kabupaten/kota; kosong boleh (pelanggan walk-in).
-  String? _addressValidator(String? v) => addressBlocking(v, original: _originalAddress);
 
   /// Kolom uang memakai [AppMoneyField], yang hanya menerima digit dan
   /// menyisipkan pemisah ribuan sendiri — nilai negatif atau berhuruf sudah
@@ -240,8 +236,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 AppTextField(
                   key: const Key('phone'),
                   label: 'Nomor HP',
-                  required: true,
-                  hint: '08xxxxxxxxxx',
+                  hint: 'Opsional, mis. 08xxxxxxxxxx',
                   keyboardType: TextInputType.phone,
                   prefixIcon: const Icon(Icons.phone_outlined, size: 18),
                   controller: _phone,
@@ -249,20 +244,20 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                   readOnly: memberSelected,
                   helper: memberSelected
                       ? 'Nomor member — tidak bisa diubah di sini'
-                      : 'Disimpan dalam format +628xxxxxxxx',
-                  validator: _requiredValidator,
+                      : 'Boleh dikosongkan. Tanpa nomor, pelanggan dicatat sebagai member baru.',
                 ),
                 const SizedBox(height: kFieldGap),
                 AppTextField(
                   key: const Key('address'),
                   label: 'Alamat',
                   hint: 'Alamat pemasangan atau pengiriman',
+                  // Penjualan: alamat bebas & opsional (2026-12), boleh sekadar kota/kecamatan. Form servis & member
+                  // tetap memeriksa kabupaten/kota.
+                  helper: 'Opsional, boleh singkat (mis. Gresik)',
                   maxLines: 2,
                   controller: _address,
                   enabled: !_busy,
-                  validator: _addressValidator,
                 ),
-                AddressHint(address: _address, original: _originalAddress, hideBlocking: true),
               ],
             ),
             if (memberSelected && cart.lines.any(_isService)) ...[

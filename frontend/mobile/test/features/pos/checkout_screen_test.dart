@@ -100,6 +100,33 @@ void main() {
     expect(called, isFalse);
   });
 
+  testWidgets('nomor HP opsional & alamat bebas: cukup nama, alamat singkat "Gresik" diterima', (tester) async {
+    _useTallViewport(tester);
+    Map<String, dynamic>? captured;
+    const seed = Cart(lines: [
+      CartLine(kind: CartItemKind.product, refId: 'p1', name: 'AC Split 1 PK', unit: 'unit', unitPrice: 0, qty: 1),
+    ]);
+    await tester.pumpWidget(_host(
+      seed: seed,
+      caller: (payload) async {
+        captured = payload;
+        return (invoiceId: 'inv1', invoiceNumber: 'INV-X');
+      },
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('name')), 'Pak Joko');
+    await tester.enterText(find.byKey(const Key('address')), 'Gresik');
+    await tester.tap(find.byKey(const Key('submit')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Wajib diisi'), findsNothing);
+    expect(captured, isNotNull);
+    expect(captured!['customer'], containsPair('name', 'Pak Joko'));
+    expect(captured!['customer'], containsPair('phone', ''));
+    expect(captured!['customer'], containsPair('address', 'Gresik'));
+  });
+
   testWidgets(
       'submit valid mengirim payload dengan HP ternormalisasi & installations benar, lalu navigasi ke detail',
       (tester) async {
