@@ -139,4 +139,46 @@ void main() {
     expect(find.byKey(const Key('room-location-0')), findsOneWidget);
     expect(find.byKey(const Key('technician-0')), findsOneWidget);
   });
+
+  testWidgets('pilihan A: rincian dilipat, jumlah 1 = tombol hapus, Kosongkan minta konfirmasi', (tester) async {
+    _useTallViewport(tester);
+    final products = FakeCrudRepository<Product>(seed: [const MapEntry('p1', _product)]);
+    final spareparts = FakeCrudRepository<Sparepart>();
+    final services = FakeCrudRepository<ServiceItem>();
+    addTearDown(products.dispose);
+    addTearDown(spareparts.dispose);
+    addTearDown(services.dispose);
+    await tester.pumpWidget(_host(products: products, spareparts: spareparts, services: services));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add-item')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('AC Split 1 PK'));
+    await tester.pumpAndSettle();
+
+    // Rincian biaya terlipat; Total selalu tampil.
+    expect(find.text('Subtotal'), findsNothing);
+    expect(find.byKey(const Key('cart-total')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('cart-detail-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('Subtotal'), findsOneWidget);
+
+    // Jumlah 1: tombol kiri = hapus; setelah ditambah jadi tombol kurang.
+    expect(find.byKey(const Key('remove-0')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('qty-plus-0')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('qty-minus-0')), findsOneWidget);
+    expect(find.byKey(const Key('remove-0')), findsNothing);
+
+    // Kosongkan: batal tidak menghapus, konfirmasi menghapus semua.
+    await tester.tap(find.byKey(const Key('clear-cart')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Batal'));
+    await tester.pumpAndSettle();
+    expect(find.text('AC Split 1 PK'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('clear-cart')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('clear-cart-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.text('Keranjang masih kosong.'), findsOneWidget);
+  });
 }
