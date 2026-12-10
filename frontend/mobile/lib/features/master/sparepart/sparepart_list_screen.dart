@@ -17,8 +17,8 @@ import 'sparepart_filters.dart';
 
 /// Daftar Sparepart & Material, bentuknya disamakan dengan daftar Produk AC (keputusan Dennis 2026-12-10, dari
 /// mockup): cari, status + kategori + jumlah sebaris, kartu [SparepartCard], halaman, dan Tambah sebagai FAB.
-/// Admin: ketuk = Ubah; menu titik tiga = Ubah, Stok & Barang Masuk, Nonaktifkan/Aktifkan. Gudang: ketuk = detail
-/// stok (Barang Masuk, Koreksi stok), tanpa harga. Aturan penyaringan di [buildSparepartPage].
+/// Ketuk kartu = detail sparepart (Barang Masuk, Edit, Daftar stok) untuk admin dan gudang (2026-12-10); admin punya
+/// menu titik tiga Ubah dan Nonaktifkan/Aktifkan. Gudang tanpa harga. Aturan penyaringan di [buildSparepartPage].
 class SparepartListScreen extends ConsumerStatefulWidget {
   const SparepartListScreen({super.key});
 
@@ -224,16 +224,12 @@ class _SparepartListScreenState extends ConsumerState<SparepartListScreen> {
           key: ValueKey(s.id),
           item: s,
           showPrices: isAdmin,
-          onOpen: isAdmin ? () => _openEdit(s) : isGudang ? () => _openStock(s) : null,
+          // Ketuk = detail sparepart (Barang Masuk ada di sana), admin dan gudang sama; Ubah lewat menu titik tiga.
+          onOpen: isAdmin || isGudang ? () => _openStock(s) : null,
           menu: isAdmin
               ? [
                   SparepartMenuAction(
                       key: Key('sparepart-ubah-${s.id}'), label: 'Ubah', icon: Icons.edit_outlined, onTap: () => _openEdit(s)),
-                  SparepartMenuAction(
-                      key: Key('sparepart-stok-${s.id}'),
-                      label: 'Stok & Barang Masuk',
-                      icon: Icons.inventory_2_outlined,
-                      onTap: () => _openStock(s)),
                   SparepartMenuAction(
                     key: Key('sparepart-aktif-${s.id}'),
                     label: s.active ? 'Nonaktifkan' : 'Aktifkan kembali',

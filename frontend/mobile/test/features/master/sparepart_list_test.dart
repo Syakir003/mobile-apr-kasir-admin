@@ -100,7 +100,7 @@ void main() {
     await tester.tap(find.byKey(const Key('sparepart-menu-1')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('sparepart-ubah-1')), findsOneWidget);
-    expect(find.byKey(const Key('sparepart-stok-1')), findsOneWidget);
+    expect(find.text('Stok & Barang Masuk'), findsNothing); // sama dengan ketuk kartu, dibuang
     expect(find.text('Nonaktifkan'), findsOneWidget);
   });
 

@@ -53,19 +53,6 @@ class _StokScreenState extends ConsumerState<StokScreen> {
               tooltip: 'Keluar / koreksi stok',
               onPressed: () => context.go('/stok/adjust'),
             ),
-          if (!gudang)
-            IconButton(
-              key: const Key('stok-receive-action'),
-              icon: const Icon(Icons.move_to_inbox_outlined),
-              tooltip: 'Terima barang tanpa harga',
-              onPressed: () => context.go('/stok/terima'),
-            ),
-          IconButton(
-            key: const Key('stok-opname'),
-            icon: const Icon(Icons.fact_check_outlined),
-            tooltip: 'Stock opname sparepart',
-            onPressed: () => context.go('/stok/opname'),
-          ),
           IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: 'Muat ulang',
@@ -73,18 +60,32 @@ class _StokScreenState extends ConsumerState<StokScreen> {
           ),
         ],
       ),
-      // Gudang: Terima Barang. Admin: tombol Mutasi Stok hanya bila form itu dibuka (lihat _mutasiStokDibuka);
-      // Terima Barang admin ada di ikon app bar.
-      floatingActionButton: gudang || _mutasiStokDibuka
+      // Halaman Stok tanpa jalur tambah stok (keputusan Dennis 2026-12-10): Barang Masuk lewat halaman barangnya
+      // (Produk AC / Sparepart). Tombol Mutasi Stok admin hanya bila form itu dibuka (lihat _mutasiStokDibuka).
+      floatingActionButton: !gudang && _mutasiStokDibuka
           ? FloatingActionButton.extended(
               key: const Key('stok-adjust-fab'),
-              onPressed: () => context.go(gudang ? '/stok/terima' : '/stok/adjust'),
+              onPressed: () => context.go('/stok/adjust'),
               icon: const Icon(Icons.add),
-              label: Text(gudang ? 'Terima Barang' : 'Mutasi Stok'),
+              label: const Text('Mutasi Stok'),
             )
           : null,
       body: Column(
         children: [
+          // Satu-satunya aksi di halaman Stok: Stock Opname (dulu ikon tanpa tulisan + Terima Barang).
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: SizedBox(
+              width: double.infinity,
+              height: 46,
+              child: FilledButton.icon(
+                key: const Key('stok-opname'),
+                onPressed: () => context.go('/stok/opname'),
+                icon: const Icon(Icons.fact_check_outlined),
+                label: const Text('Stock Opname'),
+              ),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
             child: Row(

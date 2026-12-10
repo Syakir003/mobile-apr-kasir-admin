@@ -178,7 +178,12 @@ class _SparepartFormScreenState extends ConsumerState<SparepartFormScreen> {
         content: Text(message),
         backgroundColor: failed ? AppColors.danger : null,
       ));
-      context.go('/spareparts');
+      // Dibuka dari detail sparepart: kembali ke detail; dari daftar: kembali ke daftar.
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go('/spareparts');
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);
