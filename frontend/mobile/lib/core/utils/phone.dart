@@ -12,3 +12,16 @@ String normalizePhone(String raw) {
   if (cleaned.startsWith('8')) return '+62$cleaned';
   return cleaned;
 }
+
+/// Nomor untuk dibaca orang: '+6281234567890' -> '0812-3456-7890' (kelompok 4 digit). Bentuk lain (telepon rumah,
+/// nomor asing) dikembalikan apa adanya; kosong tetap kosong.
+String displayPhone(String raw) {
+  final s = raw.trim();
+  if (!s.startsWith('+628')) return s;
+  final local = '0${s.substring(3)}';
+  final parts = <String>[];
+  for (var i = 0; i < local.length; i += 4) {
+    parts.add(local.substring(i, i + 4 > local.length ? local.length : i + 4));
+  }
+  return parts.join('-');
+}
