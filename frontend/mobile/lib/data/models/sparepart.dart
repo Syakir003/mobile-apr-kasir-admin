@@ -18,6 +18,8 @@ class Sparepart {
     this.packSize,
     this.sellPricePack = 0,
     this.pendingPrice = false,
+    this.priceInstaller,
+    this.priceReseller,
   });
 
   final String id;
@@ -31,7 +33,8 @@ class Sparepart {
   final num minStock;
   final bool active;
 
-  /// Hanya dipakai saat membuat baru: 'biasa' | 'gabungan' | 'konversi' | 'gulungan'.
+  /// 'biasa' | 'gabungan' | 'konversi' | 'gulungan'. Dikirim ke server hanya saat membuat baru
+  /// (`sparepartCreateBody`); dibaca dari server untuk tampilan daftar (2026-12).
   final String trackingMode;
   final String packUnit; // tabung, roll, dus
   final num? packSize; // isi per packUnit, dalam [unit]
@@ -39,6 +42,10 @@ class Sparepart {
 
   /// Didaftarkan gudang, harga belum lengkap (aturan sama dengan server).
   final bool pendingPrice;
+
+  /// Harga tipe pembeli (null = belum diisi / tidak dikirim ke gudang). Hanya untuk tampilan.
+  final int? priceInstaller;
+  final int? priceReseller;
 
   factory Sparepart.fromMap(String id, Map<String, dynamic> data) {
     return Sparepart(
@@ -52,6 +59,12 @@ class Sparepart {
       stock: numFromNest(data['stock']) ?? 0,
       minStock: numFromNest(data['min_stock']) ?? 0,
       active: (data['active'] as bool?) ?? true,
+      trackingMode: (data['tracking_mode'] as String?) ?? 'biasa',
+      packUnit: (data['pack_unit'] as String?) ?? '',
+      packSize: numFromNest(data['pack_size']),
+      sellPricePack: numFromNest(data['sell_price_pack'])?.toInt() ?? 0,
+      priceInstaller: numFromNest(data['price_installer'])?.toInt(),
+      priceReseller: numFromNest(data['price_reseller'])?.toInt(),
       // Gudang tidak menerima harga: server mengirim penandanya.
       pendingPrice: data['pending_price'] as bool? ??
           data['active'] == false &&
