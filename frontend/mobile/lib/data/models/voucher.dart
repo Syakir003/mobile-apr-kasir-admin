@@ -1,3 +1,4 @@
+import '../../core/utils/currency.dart';
 import '../../core/utils/num_parse.dart';
 DateTime? _toDate(Object? v) => switch (v) {
       String s => DateTime.tryParse(s)?.toLocal(),
@@ -79,10 +80,10 @@ class Voucher {
   final String? note;
   final DateTime? createdAt;
 
-  /// Deskripsi nilai potongan untuk UI, mis. "10%" / "Rp 200000".
+  /// Deskripsi nilai potongan untuk UI, mis. "10%" / "Rp 200.000".
   String get discountLabel => discountType == VoucherDiscountType.persen
       ? '$discountValue%'
-      : 'Rp $discountValue';
+      : formatRupiah(discountValue);
 
   factory Voucher.fromMap(String id, Map<String, dynamic> data) => Voucher(
         id: id,

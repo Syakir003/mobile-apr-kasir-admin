@@ -59,7 +59,8 @@ class MemberDetailScreen extends ConsumerWidget {
           await ref.read(memberUnitsProvider(memberId).future);
         },
         child: ListView(
-        padding: const EdgeInsets.all(16),
+        // Ruang bawah supaya unit AC terakhir tidak tertutup tombol Tambah Unit AC.
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
         children: [
           if (member != null) _MemberCard(member: member),
           const SizedBox(height: 16),

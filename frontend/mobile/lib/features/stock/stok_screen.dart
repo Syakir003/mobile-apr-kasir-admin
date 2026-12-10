@@ -180,7 +180,8 @@ class _StokScreenState extends ConsumerState<StokScreen> {
       return const AppRefreshFill(child: _Empty('Belum ada mutasi stok.'));
     }
     return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      // Ruang bawah supaya baris terakhir tidak tertutup tombol Terima Barang (gudang).
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
       itemCount: moves.length,
       separatorBuilder: (_, __) => const SizedBox(height: 8),
       itemBuilder: (_, i) {
