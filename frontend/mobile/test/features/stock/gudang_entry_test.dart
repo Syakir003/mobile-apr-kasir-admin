@@ -7,8 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-// Gudang tidak memegang nota: barang masuk lewat Terima Barang (tanpa harga),
-// layar lama hanya untuk keluar/koreksi.
+// Halaman Stok tanpa jalur tambah stok (2026-12-10): satu-satunya aksi = tombol Stock Opname, sama untuk admin dan
+// gudang. Barang Masuk lewat halaman barangnya (Produk AC / detail Sparepart).
 
 Future<void> _pump(WidgetTester tester, UserRole role, Widget screen) async {
   tester.view.physicalSize = const Size(800, 2400);
@@ -32,20 +32,17 @@ Future<void> _pump(WidgetTester tester, UserRole role, Widget screen) async {
 void main() {
   // Form Mutasi Stok ditutup sementara (_mutasiStokDibuka = false di stok_screen.dart): tombol masuknya tidak tampil
   // untuk siapa pun, tetapi Terima Barang, Opname, dan tab Mutasi (riwayat) tetap ada.
-  testWidgets('gudang: tombol utama Stok = Terima Barang, tombol keluar/koreksi (form Mutasi Stok) tertutup', (tester) async {
-    await _pump(tester, UserRole.gudang, const StokScreen());
-    expect(find.widgetWithText(FloatingActionButton, 'Terima Barang'), findsOneWidget);
-    expect(find.byKey(const Key('stok-adjust-action')), findsNothing);
-    expect(find.byKey(const Key('stok-opname')), findsOneWidget);
-  });
-
-  testWidgets('admin: tombol Mutasi Stok tertutup, Terima Barang (ikon) dan Opname tersedia', (tester) async {
-    await _pump(tester, UserRole.admin, const StokScreen());
-    expect(find.byKey(const Key('stok-adjust-fab')), findsNothing);
-    expect(find.byType(FloatingActionButton), findsNothing);
-    expect(find.byKey(const Key('stok-receive-action')), findsOneWidget);
-    expect(find.byKey(const Key('stok-opname')), findsOneWidget);
-  });
+  for (final role in [UserRole.gudang, UserRole.admin]) {
+    testWidgets('${role.name}: Stok hanya punya tombol Stock Opname, tanpa Terima Barang dan tanpa Mutasi Stok',
+        (tester) async {
+      await _pump(tester, role, const StokScreen());
+      expect(find.widgetWithText(FilledButton, 'Stock Opname'), findsOneWidget);
+      expect(find.byType(FloatingActionButton), findsNothing);
+      expect(find.text('Terima Barang'), findsNothing);
+      expect(find.byKey(const Key('stok-receive-action')), findsNothing);
+      expect(find.byKey(const Key('stok-adjust-action')), findsNothing);
+    });
+  }
 
   testWidgets('tab Mutasi (riwayat stok) tetap ada di halaman Stok', (tester) async {
     await _pump(tester, UserRole.admin, const StokScreen());

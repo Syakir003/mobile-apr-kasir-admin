@@ -24,6 +24,11 @@ void main() {
       expect(u.discountLabel, '15%');
     });
 
+    test('hadiah nominal memakai titik ribuan', () {
+      final u = Undian.fromMap('u2', {..._row(), 'discount_type': 'nominal', 'discount_value': 50000});
+      expect(u.discountLabel, 'Rp 50.000');
+    });
+
     test('semua status dikenali', () {
       for (final s in UndianStatus.values) {
         expect(Undian.fromMap('u', _row(status: s.value)).status, s);

@@ -43,7 +43,7 @@ void main() {
 
     test('discountLabel persen vs nominal', () {
       final nominal = Voucher.fromMap('v', _row());
-      expect(nominal.discountLabel, 'Rp 50000');
+      expect(nominal.discountLabel, 'Rp 50.000');
       final persen =
           Voucher.fromMap('v', _row(discountType: 'persen', discountValue: 10));
       expect(persen.discountLabel, '10%');

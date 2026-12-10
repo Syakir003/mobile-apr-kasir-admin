@@ -50,7 +50,8 @@ class UndianListScreen extends ConsumerWidget {
             ));
           }
           return ListView.separated(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            // Ruang bawah supaya kartu terakhir tidak tertutup tombol Buat Undian.
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
             itemCount: items.length,
             separatorBuilder: (_, __) => const SizedBox(height: 12),
             itemBuilder: (_, i) {

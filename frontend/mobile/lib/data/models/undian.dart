@@ -1,4 +1,5 @@
 import 'voucher.dart' show VoucherDiscountType;
+import '../../core/utils/currency.dart';
 import '../../core/utils/num_parse.dart';
 
 DateTime? _toDate(Object? v) => switch (v) {
@@ -55,7 +56,7 @@ class Undian {
 
   String get discountLabel => discountType == VoucherDiscountType.persen
       ? '$discountValue%'
-      : 'Rp $discountValue';
+      : formatRupiah(discountValue);
 
   factory Undian.fromMap(String id, Map<String, dynamic> data) => Undian(
         id: id,

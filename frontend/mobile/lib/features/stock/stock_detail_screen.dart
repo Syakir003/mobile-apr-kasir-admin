@@ -6,12 +6,14 @@ import '../../core/api/api_client.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/currency.dart';
 import '../../core/utils/num_parse.dart';
+import '../../core/utils/snake_keys.dart';
 import '../../core/widgets/app_filter_chip.dart';
 import '../../core/widgets/app_skeleton.dart';
 import '../../core/widgets/app_refresh.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/router/app_router.dart' show currentUserProvider;
 import '../../data/models/app_user.dart';
+import '../../data/models/sparepart.dart';
 import '../master/master_providers.dart';
 import 'gudang_item_screens.dart';
 import 'receive_providers.dart';
@@ -136,6 +138,26 @@ class _StockDetailScreenState extends ConsumerState<StockDetailScreen> {
 
   StockItemKey get _key => (kind: widget.row.kind, id: widget.row.id);
 
+  /// Tampilan tombol (Barang Masuk, Edit, Daftar stok): gudang untuk semua barang, dan admin untuk SPAREPART
+  /// (keputusan Dennis 2026-12-10: Barang Masuk sparepart lewat halaman barangnya, sama polanya dengan Produk AC;
+  /// halaman Stok tidak lagi punya jalur tambah stok).
+  bool _buttonsView(UserRole? role) =>
+      role == UserRole.gudang || (role == UserRole.admin && widget.row.kind == 'sparepart');
+
+  /// Edit admin = form Sparepart lengkap (dengan harga); gudang = layar Edit gudang tanpa harga.
+  Future<void> _openEdit(Map<String, dynamic> info) async {
+    final row = widget.row;
+    if (ref.read(currentUserProvider).value?.role == UserRole.admin && row.kind == 'sparepart') {
+      await context.push('/spareparts/${row.id}/edit', extra: Sparepart.fromMap(row.id, snakeKeys(info)));
+      if (!mounted) return;
+      ref.invalidate(stockDetailProvider(_key));
+      ref.invalidate(sparepartBatchesProvider(row.id));
+      ref.invalidate(stockOverviewProvider);
+      return;
+    }
+    await _open(GudangEditScreen(kind: row.kind, id: row.id, info: info));
+  }
+
   /// Buka Barang Masuk / Edit, lalu muat ulang semua yang menampilkan stoknya.
   Future<void> _open(Widget screen) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
@@ -156,7 +178,7 @@ class _StockDetailScreenState extends ConsumerState<StockDetailScreen> {
     ref.invalidate(stockBatchesProvider(batchKey));
     ref.invalidate(stockUnitsProvider);
     ref.invalidate(stockOverviewProvider);
-    if (ref.read(currentUserProvider).value?.role == UserRole.gudang) {
+    if (_buttonsView(ref.read(currentUserProvider).value?.role)) {
       await ref.read(stockDetailProvider(_key).future);
     } else {
       await ref.read(stockBatchesProvider(batchKey).future);
@@ -211,7 +233,7 @@ class _StockDetailScreenState extends ConsumerState<StockDetailScreen> {
               OutlinedButton.icon(
                 key: const Key('detail-edit'),
                 style: big,
-                onPressed: () => _open(GudangEditScreen(kind: row.kind, id: row.id, info: d.info)),
+                onPressed: () => _openEdit(d.info),
                 icon: const Icon(Icons.edit_outlined),
                 label: const Text('Edit'),
               ),
@@ -257,7 +279,7 @@ class _StockDetailScreenState extends ConsumerState<StockDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (ref.watch(currentUserProvider).value?.role == UserRole.gudang) return _warehouse();
+    if (_buttonsView(ref.watch(currentUserProvider).value?.role)) return _warehouse();
     final row = widget.row;
     final isProduct = row.kind == 'product';
     return Scaffold(

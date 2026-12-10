@@ -273,11 +273,17 @@ void main() {
     expect(find.textContaining('lewat produk Indoor'), findsOneWidget);
   });
 
-  testWidgets('admin: halaman lama, tanpa tombol gudang', (tester) async {
+  testWidgets('admin, sparepart: tombol sama dengan gudang (Barang Masuk ada di halaman barangnya)', (tester) async {
     await _pump(tester, user: _admin);
+    expect(find.byKey(const Key('detail-receive')), findsOneWidget);
+    expect(find.byKey(const Key('detail-edit')), findsOneWidget);
+    expect(find.byKey(const Key('detail-list')), findsOneWidget);
+  });
+
+  testWidgets('admin, produk: halaman lama (Barang Masuk Produk AC lewat detail produk)', (tester) async {
+    await _pump(tester, user: _admin, row: _acRow, rows: _acPair);
     expect(find.byKey(const Key('detail-receive')), findsNothing);
     expect(find.byKey(const Key('detail-edit')), findsNothing);
-    expect(find.byKey(const Key('batch-b1')), findsOneWidget);
   });
 
   testWidgets('gudang mengetuk produk di daftar: membuka detail', (tester) async {

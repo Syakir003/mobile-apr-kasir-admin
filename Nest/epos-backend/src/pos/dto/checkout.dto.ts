@@ -20,8 +20,9 @@ import { IsIndonesianPhone } from '../../common/is-indonesian-phone.decorator';
 
 export class CheckoutCustomerDto {
   @IsString() @IsNotEmpty() name: string;
+  // Opsional (2026-12): kosong = pelanggan tanpa HP, selalu jadi member baru (MembersService.findOrCreate).
   // Nomor dilewati bila memberId diisi: yang dipakai data member di database, bukan nomor yang dikirim.
-  @ValidateIf((o: { memberId?: string }) => !o.memberId) @IsString() @IsNotEmpty() @IsIndonesianPhone() phone: string;
+  @IsOptional() @ValidateIf((o: { memberId?: string }) => !o.memberId) @IsString() @IsIndonesianPhone() phone?: string;
   @IsOptional() @IsString() address?: string;
   @IsOptional() @IsString() memberId?: string;
   // Tipe pembeli (2026-10-13) — CUMA dipakai kalau checkout ini membuat

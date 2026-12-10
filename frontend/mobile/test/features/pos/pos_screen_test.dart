@@ -98,8 +98,11 @@ void main() {
     expect(find.text('AC Split 1 PK'), findsOneWidget);
     await tester.tap(find.text('AC Split 1 PK'));
     await tester.pumpAndSettle();
+    // Lembar tetap terbuka untuk memilih barang lain; "Selesai" menutupnya.
+    await tester.tap(find.byKey(const Key('picker-done')));
+    await tester.pumpAndSettle();
 
-    // Bottom sheet tertutup, baris muncul di keranjang.
+    // Lembar ditutup lewat Selesai, baris muncul di keranjang.
     expect(find.text('AC Split 1 PK'), findsOneWidget);
     expect(find.text('Rp 3.500.000'), findsWidgets);
     // Subtotal = total (tanpa diskon/pajak/transport) = 3.500.000.
@@ -130,6 +133,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('AC Split 1 PK'));
     await tester.pumpAndSettle();
+    // Lembar tetap terbuka untuk memilih barang lain; "Selesai" menutupnya.
+    await tester.tap(find.byKey(const Key('picker-done')));
+    await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('room-location-0')), findsNothing);
 
@@ -138,5 +144,94 @@ void main() {
 
     expect(find.byKey(const Key('room-location-0')), findsOneWidget);
     expect(find.byKey(const Key('technician-0')), findsOneWidget);
+  });
+
+  testWidgets('pilihan A: rincian dilipat, jumlah 1 = tombol hapus, Kosongkan minta konfirmasi', (tester) async {
+    _useTallViewport(tester);
+    final products = FakeCrudRepository<Product>(seed: [const MapEntry('p1', _product)]);
+    final spareparts = FakeCrudRepository<Sparepart>();
+    final services = FakeCrudRepository<ServiceItem>();
+    addTearDown(products.dispose);
+    addTearDown(spareparts.dispose);
+    addTearDown(services.dispose);
+    await tester.pumpWidget(_host(products: products, spareparts: spareparts, services: services));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add-item')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('AC Split 1 PK'));
+    await tester.pumpAndSettle();
+    // Lembar tetap terbuka untuk memilih barang lain; "Selesai" menutupnya.
+    await tester.tap(find.byKey(const Key('picker-done')));
+    await tester.pumpAndSettle();
+
+    // Rincian biaya terlipat; Total selalu tampil.
+    expect(find.text('Subtotal'), findsNothing);
+    expect(find.byKey(const Key('cart-total')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('cart-detail-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('Subtotal'), findsOneWidget);
+
+    // Jumlah 1: tombol kiri = hapus; setelah ditambah jadi tombol kurang.
+    expect(find.byKey(const Key('remove-0')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('qty-plus-0')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('qty-minus-0')), findsOneWidget);
+    expect(find.byKey(const Key('remove-0')), findsNothing);
+
+    // Kosongkan: batal tidak menghapus, konfirmasi menghapus semua.
+    await tester.tap(find.byKey(const Key('clear-cart')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Batal'));
+    await tester.pumpAndSettle();
+    expect(find.text('AC Split 1 PK'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('clear-cart')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('clear-cart-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.text('Keranjang masih kosong.'), findsOneWidget);
+  });
+
+  testWidgets('pilih barang: lembar tetap terbuka, jumlah diatur di tempat, stok habis tidak bisa dipilih, Rp 0 ditandai',
+      (tester) async {
+    _useTallViewport(tester);
+    final products = FakeCrudRepository<Product>(seed: [
+      const MapEntry('p1', _product),
+      MapEntry('p2', _product.copyWith(id: 'p2', name: 'AC Habis', stock: 0)),
+      MapEntry('p3', _product.copyWith(id: 'p3', name: 'AC Tanpa Harga', sellPrice: 0)),
+    ]);
+    final spareparts = FakeCrudRepository<Sparepart>();
+    final services = FakeCrudRepository<ServiceItem>();
+    addTearDown(products.dispose);
+    addTearDown(spareparts.dispose);
+    addTearDown(services.dispose);
+    await tester.pumpWidget(_host(products: products, spareparts: spareparts, services: services));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add-item')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('pick-habis-p2')), findsOneWidget);
+    expect(find.textContaining('Belum ada harga (Rp 0)'), findsOneWidget);
+
+    // Stok habis: diketuk tidak menambah apa pun.
+    await tester.tap(find.text('AC Habis'));
+    await tester.pumpAndSettle();
+    expect(find.text('Keranjang masih kosong'), findsOneWidget);
+
+    // Tambah: lembar tetap terbuka, tombol + jadi pengatur jumlah.
+    await tester.tap(find.byKey(const Key('pick-add-p1')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('picker-done')), findsOneWidget);
+    expect(find.byKey(const Key('pick-plus-p1')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('pick-plus-p1')));
+    await tester.pumpAndSettle();
+    expect(find.text('1 barang di keranjang'), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const Key('picker-total'))).data, 'Rp 7.000.000');
+
+    // Kurangi sampai habis = keluar dari keranjang.
+    await tester.tap(find.byKey(const Key('pick-minus-p1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('pick-minus-p1')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pick-add-p1')), findsOneWidget);
   });
 }

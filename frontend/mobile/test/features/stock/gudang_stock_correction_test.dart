@@ -87,4 +87,32 @@ void main() {
     expect(find.text('detail'), findsOneWidget);
     expect(opened, 's9');
   });
+
+  testWidgets('admin mengetuk sparepart di daftar: juga membuka detailnya (bukan form Ubah)', (tester) async {
+    Object? opened;
+    final router = GoRouter(routes: [
+      GoRoute(path: '/', builder: (_, __) => const SparepartListScreen()),
+      GoRoute(
+        path: '/stok/detail',
+        builder: (_, state) {
+          opened = (state.extra as StockRow).id;
+          return const Scaffold(body: Text('detail'));
+        },
+      ),
+    ]);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        currentUserProvider.overrideWith((ref) => Stream.value(const AppUser(uid: 'a', email: 'e', displayName: 'A', role: UserRole.admin))),
+        sparepartListProvider.overrideWith((ref) => Stream.value([
+              Sparepart.fromMap('s9', {'name': 'Kapasitor', 'active': true, 'stock': '7', 'unit': 'pcs'}),
+            ])),
+      ],
+      child: MaterialApp.router(routerConfig: router),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kapasitor'));
+    await tester.pumpAndSettle();
+    expect(find.text('detail'), findsOneWidget);
+    expect(opened, 's9');
+  });
 }

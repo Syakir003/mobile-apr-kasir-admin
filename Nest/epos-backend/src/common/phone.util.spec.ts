@@ -79,9 +79,11 @@ describe('DTO: batas nomor HP', () => {
     expect(await phoneErrors(CheckoutCustomerDto, { name: 'Budi', phone: '089898' })).toHaveLength(1);
   });
 
-  it('checkout: pelanggan walk-in tanpa HP ("-") tetap boleh, kosong tetap ditolak (wajib terisi)', async () => {
+  it('checkout: nomor HP opsional (2026-12): kosong, tidak dikirim, atau "-" boleh; nomor ngawur tetap ditolak', async () => {
     expect(await phoneErrors(CheckoutCustomerDto, { name: 'Walk-in', phone: '-' })).toHaveLength(0);
-    expect(await phoneErrors(CheckoutCustomerDto, { name: 'Walk-in', phone: '' })).toHaveLength(1);
+    expect(await phoneErrors(CheckoutCustomerDto, { name: 'Walk-in', phone: '' })).toHaveLength(0);
+    expect(await phoneErrors(CheckoutCustomerDto, { name: 'Walk-in' })).toHaveLength(0);
+    expect(await phoneErrors(CheckoutCustomerDto, { name: 'Walk-in', phone: '089898' })).toHaveLength(1);
   });
 
   it('checkout & terima servis: member lama terpilih (memberId) tidak divalidasi nomornya, karena yang dipakai data member di DB', async () => {
