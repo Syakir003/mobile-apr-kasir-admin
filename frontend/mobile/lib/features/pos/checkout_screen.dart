@@ -44,6 +44,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   late final TextEditingController _voucherCode;
   bool _busy = false;
 
+  /// Bagian Voucher/diskon/pajak/ongkos terbuka. Terlipat secara bawaan (jarang dipakai, keputusan Dennis 2026-12-10
+  /// dari mockup); langsung terbuka bila keranjang sudah membawa salah satu nilainya.
+  late bool _showExtras;
+
   /// Alamat member terpilih: tidak diperiksa selama tidak diubah (data lama boleh tak lengkap).
   String _originalAddress = '';
 
@@ -62,6 +66,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         TextEditingController(text: formatRupiahInput(cart.transportFee));
     _notes = TextEditingController(text: cart.notes);
     _voucherCode = TextEditingController(text: cart.voucherCode);
+    _showExtras = cart.discount > 0 || cart.taxPercent > 0 || cart.transportFee > 0 || cart.voucherCode.isNotEmpty;
   }
 
   static String _trimZero(double v) =>
@@ -200,176 +205,216 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     final totals = computeCartTotals(previewCart);
     final memberSelected = cart.memberId.isNotEmpty;
 
+    final extrasSummary = [
+      if (_voucherCode.text.trim().isNotEmpty) 'Voucher ${_voucherCode.text.trim().toUpperCase()}',
+      if (discount > 0) 'Diskon ${formatRupiah(discount)}',
+      if (taxPercent > 0) 'Pajak ${_trimZero(taxPercent)}%',
+      if (transportFee > 0) 'Ongkos ${formatRupiah(transportFee)}',
+    ];
+    final hasExtras = discount > 0 || taxPercent > 0 || transportFee > 0;
+
     return Scaffold(
       appBar: AppBar(title: const Text('Checkout')),
+      // Total dan Buat Transaksi menempel di bawah, selalu terlihat tanpa menggulir. Sebagai bottomNavigationBar supaya
+      // SnackBar (mis. "Pilih unit AC sesuai qty") muncul DI ATAS bilah ini, tidak menutupi tombolnya.
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          border: Border(top: BorderSide(color: AppColors.slate200)),
+        ),
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (hasExtras) ...[
+                _summaryRow('Subtotal', formatRupiah(totals.subtotal)),
+                if (discount > 0) _summaryRow('Diskon', '- ${formatRupiah(discount)}'),
+                if (taxPercent > 0) _summaryRow('Pajak', formatRupiah(totals.taxAmount)),
+                if (transportFee > 0) _summaryRow('Transport', formatRupiah(transportFee)),
+                const Divider(height: 12),
+              ],
+              _summaryRow(
+                'Total • ${cart.lines.length} barang',
+                formatRupiah(totals.grandTotal),
+                bold: true,
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 50,
+                child: FilledButton(
+                  key: const Key('submit'),
+                  // Diskon tak sah dikunci di sini juga, bukan hanya lewat
+                  // validator, supaya tombolnya jelas-jelas mati.
+                  onPressed: (_busy || cartDiscountError(previewCart) != null) ? null : _submit,
+                  child: AppSwap(
+                    alignment: Alignment.center,
+                    switchKey: _busy,
+                    child: _busy
+                        ? const SizedBox(
+                            height: 20,
+                            width: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('Buat Transaksi'),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
       body: Form(
         key: _formKey,
         // Pesan validasi ikut hilang begitu field diperbaiki, tidak menunggu
         // tombol submit ditekan lagi.
         autovalidateMode: AutovalidateMode.onUserInteraction,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
+        child: Column(
           children: [
-            AppFormCard(
-              title: 'Data Pelanggan',
-              children: [
-                _MemberPickerField(
-                  memberSelected: memberSelected,
-                  name: cart.customerName,
-                  phone: cart.customerPhone,
-                  onPick: _busy ? null : _pickMember,
-                  onClear: _busy ? null : _clearMember,
-                ),
-                const SizedBox(height: kFieldGap),
-                AppTextField(
-                  key: const Key('name'),
-                  label: 'Nama Pelanggan',
-                  required: true,
-                  hint: 'Nama di struk',
-                  controller: _name,
-                  enabled: !_busy,
-                  readOnly: memberSelected,
-                  helper: memberSelected ? 'Dari data member' : null,
-                  validator: _requiredValidator,
-                ),
-                const SizedBox(height: kFieldGap),
-                AppTextField(
-                  key: const Key('phone'),
-                  label: 'Nomor HP',
-                  hint: 'Opsional, mis. 08xxxxxxxxxx',
-                  keyboardType: TextInputType.phone,
-                  prefixIcon: const Icon(Icons.phone_outlined, size: 18),
-                  controller: _phone,
-                  enabled: !_busy,
-                  readOnly: memberSelected,
-                  helper: memberSelected
-                      ? 'Nomor member — tidak bisa diubah di sini'
-                      : 'Boleh dikosongkan. Tanpa nomor, pelanggan dicatat sebagai member baru.',
-                ),
-                const SizedBox(height: kFieldGap),
-                AppTextField(
-                  key: const Key('address'),
-                  label: 'Alamat',
-                  hint: 'Alamat pemasangan atau pengiriman',
-                  // Penjualan: alamat bebas & opsional (2026-12), boleh sekadar kota/kecamatan. Form servis & member
-                  // tetap memeriksa kabupaten/kota.
-                  helper: 'Opsional, boleh singkat (mis. Gresik)',
-                  maxLines: 2,
-                  controller: _address,
-                  enabled: !_busy,
-                ),
-              ],
-            ),
-            if (memberSelected && cart.lines.any(_isService)) ...[
-              const SizedBox(height: AppSpacing.grid),
-              AppFormCard(
-                title: 'Unit AC yang Dikerjakan',
-                children: [_ServiceUnitsSection(memberId: cart.memberId)],
-              ),
-            ],
-            const SizedBox(height: AppSpacing.grid),
-            AppFormCard(
-              title: 'Rincian Biaya',
-              children: [
-                AppTextField(
-                  key: const Key('voucherCode'),
-                  label: 'Kode Voucher (opsional)',
-                  hint: 'VCR-XXXXXX',
-                  controller: _voucherCode,
-                  enabled: !_busy,
-                ),
-                const SizedBox(height: kFieldGap),
-                AppMoneyField(
-                  key: const Key('discount'),
-                  label: 'Diskon',
-                  controller: _discount,
-                  enabled: !_busy,
-                  validator: (v) =>
-                      _nonNegativeIntValidator(v) ??
-                      cartDiscountError(previewCart),
-                  onChanged: (_) => setState(() {}),
-                ),
-                const SizedBox(height: kFieldGap),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: AppNumberField(
-                        key: const Key('taxPercent'),
-                        label: 'Pajak',
-                        decimal: true,
-                        hint: '0',
-                        suffixText: '%',
-                        controller: _taxPercent,
-                        enabled: !_busy,
-                        validator: _taxPercentValidator,
-                        onChanged: (_) => setState(() {}),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  // Isi pesanan di paling atas supaya bisa dicek ulang sebelum Buat Transaksi.
+                  _OrderSummary(cart: cart, onEdit: _busy ? null : () => context.go('/pos')),
+                  const SizedBox(height: AppSpacing.grid),
+                  AppFormCard(
+                    title: 'Data Pelanggan',
+                    children: [
+                      _MemberPickerField(
+                        memberSelected: memberSelected,
+                        name: cart.customerName,
+                        phone: cart.customerPhone,
+                        onPick: _busy ? null : _pickMember,
+                        onClear: _busy ? null : _clearMember,
                       ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: AppMoneyField(
-                        key: const Key('transportFee'),
-                        label: 'Ongkos Transport',
-                        controller: _transportFee,
+                      const SizedBox(height: kFieldGap),
+                      AppTextField(
+                        key: const Key('name'),
+                        label: 'Nama Pelanggan',
+                        required: true,
+                        hint: 'Nama di struk',
+                        controller: _name,
                         enabled: !_busy,
-                        validator: _nonNegativeIntValidator,
-                        onChanged: (_) => setState(() {}),
+                        readOnly: memberSelected,
+                        helper: memberSelected ? 'Dari data member' : null,
+                        validator: _requiredValidator,
                       ),
+                      const SizedBox(height: kFieldGap),
+                      AppTextField(
+                        key: const Key('phone'),
+                        label: 'Nomor HP',
+                        hint: 'Opsional, mis. 08xxxxxxxxxx',
+                        keyboardType: TextInputType.phone,
+                        prefixIcon: const Icon(Icons.phone_outlined, size: 18),
+                        controller: _phone,
+                        enabled: !_busy,
+                        readOnly: memberSelected,
+                        helper: memberSelected
+                            ? 'Nomor member — tidak bisa diubah di sini'
+                            : 'Boleh dikosongkan. Tanpa nomor, pelanggan dicatat sebagai member baru.',
+                      ),
+                      const SizedBox(height: kFieldGap),
+                      AppTextField(
+                        key: const Key('address'),
+                        label: 'Alamat',
+                        hint: 'Alamat pemasangan atau pengiriman',
+                        // Penjualan: alamat bebas & opsional (2026-12), boleh sekadar kota/kecamatan. Form servis & member
+                        // tetap memeriksa kabupaten/kota.
+                        helper: 'Opsional, boleh singkat (mis. Gresik)',
+                        maxLines: 2,
+                        controller: _address,
+                        enabled: !_busy,
+                      ),
+                    ],
+                  ),
+                  if (memberSelected && cart.lines.any(_isService)) ...[
+                    const SizedBox(height: AppSpacing.grid),
+                    AppFormCard(
+                      title: 'Unit AC yang Dikerjakan',
+                      children: [_ServiceUnitsSection(memberId: cart.memberId)],
                     ),
                   ],
-                ),
-                const SizedBox(height: kFieldGap),
-                AppTextField(
-                  key: const Key('notes'),
-                  label: 'Catatan',
-                  hint: 'Catatan untuk struk atau teknisi...',
-                  maxLines: 3,
-                  controller: _notes,
-                  enabled: !_busy,
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.grid),
-            AppCard(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _summaryRow('Subtotal', formatRupiah(totals.subtotal)),
-                    _summaryRow('Diskon', '- ${formatRupiah(discount)}'),
-                    _summaryRow('Pajak', formatRupiah(totals.taxAmount)),
-                    _summaryRow('Transport', formatRupiah(transportFee)),
-                    const Divider(),
-                    _summaryRow(
-                      'Total',
-                      formatRupiah(totals.grandTotal),
-                      bold: true,
+                  const SizedBox(height: AppSpacing.grid),
+                  if (!_showExtras)
+                    _ExtrasToggle(
+                      summary: extrasSummary,
+                      onTap: _busy ? null : () => setState(() => _showExtras = true),
+                    )
+                  else
+                    AppFormCard(
+                      title: 'Voucher, diskon, pajak & ongkos',
+                      children: [
+                        AppTextField(
+                          key: const Key('voucherCode'),
+                          label: 'Kode Voucher (opsional)',
+                          hint: 'VCR-XXXXXX',
+                          controller: _voucherCode,
+                          enabled: !_busy,
+                        ),
+                        const SizedBox(height: kFieldGap),
+                        AppMoneyField(
+                          key: const Key('discount'),
+                          label: 'Diskon',
+                          controller: _discount,
+                          enabled: !_busy,
+                          validator: (v) =>
+                              _nonNegativeIntValidator(v) ??
+                              cartDiscountError(previewCart),
+                          onChanged: (_) => setState(() {}),
+                        ),
+                        const SizedBox(height: kFieldGap),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: AppNumberField(
+                                key: const Key('taxPercent'),
+                                label: 'Pajak',
+                                decimal: true,
+                                hint: '0',
+                                suffixText: '%',
+                                controller: _taxPercent,
+                                enabled: !_busy,
+                                validator: _taxPercentValidator,
+                                onChanged: (_) => setState(() {}),
+                              ),
+                            ),
+                            const SizedBox(width: 16),
+                            Expanded(
+                              child: AppMoneyField(
+                                key: const Key('transportFee'),
+                                label: 'Ongkos Transport',
+                                controller: _transportFee,
+                                enabled: !_busy,
+                                validator: _nonNegativeIntValidator,
+                                onChanged: (_) => setState(() {}),
+                              ),
+                            ),
+                          ],
+                        ),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            key: const Key('extras-hide'),
+                            onPressed: () => setState(() => _showExtras = false),
+                            child: const Text('Tutup'),
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-            ),
-            const SizedBox(height: 24),
-            SizedBox(
-              height: 50,
-              child: FilledButton(
-                key: const Key('submit'),
-                // Diskon tak sah dikunci di sini juga, bukan hanya lewat
-                // validator, supaya tombolnya jelas-jelas mati.
-                onPressed: (_busy || cartDiscountError(previewCart) != null)
-                    ? null
-                    : _submit,
-                child: AppSwap(
-                  alignment: Alignment.center,
-                  switchKey: _busy,
-                  child: _busy
-                      ? const SizedBox(
-                          height: 20,
-                          width: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text('Buat Transaksi'),
-                ),
+                  const SizedBox(height: AppSpacing.grid),
+                  AppTextField(
+                    key: const Key('notes'),
+                    label: 'Catatan',
+                    hint: 'Catatan untuk struk atau teknisi...',
+                    maxLines: 3,
+                    controller: _notes,
+                    enabled: !_busy,
+                  ),
+                ],
               ),
             ),
           ],
@@ -641,3 +686,90 @@ class _MemberPickerField extends StatelessWidget {
   }
 }
 
+/// Isi pesanan di atas Checkout: nama barang, jumlah, keterangan dipasang, dan total baris. "Ubah" kembali ke keranjang.
+class _OrderSummary extends StatelessWidget {
+  const _OrderSummary({required this.cart, required this.onEdit});
+  final Cart cart;
+  final VoidCallback? onEdit;
+
+  static String _qty(num v) => (v == v.roundToDouble() ? v.toInt().toString() : v.toString()).replaceAll('.', ',');
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      key: const Key('order-summary'),
+      padding: const EdgeInsets.fromLTRB(16, 8, 8, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            const Expanded(
+              child: Text('Pesanan',
+                  style: TextStyle(
+                      fontFamily: AppFonts.display, fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.textInk)),
+            ),
+            TextButton(key: const Key('order-edit'), onPressed: onEdit, child: const Text('Ubah')),
+          ]),
+          for (final l in cart.lines)
+            Padding(
+              padding: const EdgeInsets.only(right: 8, top: 3, bottom: 3),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(
+                  child: Text.rich(TextSpan(children: [
+                    TextSpan(text: l.name, style: const TextStyle(fontSize: 13.5, color: AppColors.textBody)),
+                    TextSpan(
+                      text: '  × ${_qty(l.qty)}${l.kind == CartItemKind.product && l.withInstallation ? ' • dipasang' : ''}',
+                      style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                    ),
+                  ])),
+                ),
+                const SizedBox(width: 10),
+                Text(formatRupiah(l.lineTotal),
+                    style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.textInk)),
+              ]),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Baris terlipat "Voucher, diskon, pajak & ongkos"; menyebut isinya bila sudah ada yang diisi.
+class _ExtrasToggle extends StatelessWidget {
+  const _ExtrasToggle({required this.summary, required this.onTap});
+  final List<String> summary;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        side: const BorderSide(color: AppColors.hairline),
+      ),
+      child: InkWell(
+        key: const Key('extras-toggle'),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+          child: Row(children: [
+            const Icon(Icons.local_offer_outlined, size: 20, color: AppColors.tealDeep),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('Voucher, diskon, pajak & ongkos',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textInk)),
+                const SizedBox(height: 2),
+                Text(summary.isEmpty ? 'Opsional, ketuk untuk mengisi' : summary.join(', '),
+                    style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+              ]),
+            ),
+            const Icon(Icons.expand_more, color: AppColors.textMuted),
+          ]),
+        ),
+      ),
+    );
+  }
+}

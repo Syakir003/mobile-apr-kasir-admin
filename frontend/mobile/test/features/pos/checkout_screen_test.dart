@@ -408,6 +408,40 @@ void main() {
     expect(locked.onChanged, isNull);
     expect(find.text('1/1 unit'), findsOneWidget);
   });
+
+  testWidgets('checkout: pesanan di atas, biaya opsional terlipat, rincian muncul di bilah bawah saat diisi',
+      (tester) async {
+    _useTallViewport(tester);
+    await tester.pumpWidget(_host(
+      seed: const Cart(lines: [
+        CartLine(kind: CartItemKind.product, refId: 'p1', name: 'AC Split 1 PK', unit: 'unit', unitPrice: 3000000, qty: 1, withInstallation: true),
+        CartLine(kind: CartItemKind.service, refId: 's1', name: 'Cuci AC', unit: 'jasa', unitPrice: 75000, qty: 2),
+      ]),
+      caller: (payload) async => (invoiceId: 'inv1', invoiceNumber: 'INV-X'),
+    ));
+    await tester.pumpAndSettle();
+
+    final order = find.byKey(const Key('order-summary'));
+    expect(find.descendant(of: order, matching: find.textContaining('dipasang')), findsOneWidget);
+    expect(find.descendant(of: order, matching: find.text('Rp 150.000')), findsOneWidget);
+    // Terlipat: kolom diskon belum ada, rincian belum tampil.
+    expect(find.byKey(const Key('discount')), findsNothing);
+    expect(find.text('Subtotal'), findsNothing);
+    expect(find.text('Total • 2 barang'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('extras-toggle')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('transportFee')), '25000');
+    await tester.pumpAndSettle();
+    expect(find.text('Subtotal'), findsOneWidget);
+    expect(find.text('Transport'), findsOneWidget);
+    expect(find.text('Rp 3.175.000'), findsOneWidget);
+
+    // Ditutup lagi: barisnya menyebut isi yang sudah diisi.
+    await tester.tap(find.byKey(const Key('extras-hide')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Ongkos Rp 25.000'), findsOneWidget);
+  });
 }
 
 /// Member + dua unit AC miliknya, dipakai test pemilihan unit jasa.
