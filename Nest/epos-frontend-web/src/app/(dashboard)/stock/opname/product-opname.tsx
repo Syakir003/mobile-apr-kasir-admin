@@ -36,6 +36,12 @@ export const OPNAME_REDUCTION_REASONS = {
 } as const;
 type ReductionReason = keyof typeof OPNAME_REDUCTION_REASONS;
 
+/** Label Indoor/Outdoor dari data sistem (bukan dari nama): Indoor dan Outdoor bermodel sama bisa bernama persis sama.
+ * Cermin `acRoleLabel` di app (`frontend/mobile/lib/features/stock/stock_item_picker.dart`). */
+function acRoleLabel(p: Pick<Product, 'acRole'>): string | null {
+  return p.acRole === 'indoor' ? 'Indoor' : p.acRole === 'outdoor' ? 'Outdoor' : null;
+}
+
 /** Opname produk AC: ketik jumlah yang benar. Kalau lebih sedikit dari catatan, server menandai unit yang paling baru
  * masuk sebagai dihapus dan mengembalikan kodenya supaya labelnya dicabut. Menambah unit lewat Barang Masuk. */
 export function ProductOpname() {
@@ -133,7 +139,10 @@ export function ProductOpname() {
                   className={`rounded-md px-2 py-2 text-left transition-colors hover:bg-accent ${selectedId === p.id ? 'bg-accent' : ''}`}
                 >
                   <p className="text-sm font-medium">{p.name}</p>
-                  <p className="text-xs text-muted-foreground">Stok {p.stock} unit</p>
+                  <p className="text-xs text-muted-foreground">
+                    {acRoleLabel(p) && <span className="font-medium text-foreground">{acRoleLabel(p)} · </span>}
+                    Stok {p.stock} unit
+                  </p>
                 </button>
               ))}
             </div>
@@ -143,7 +152,11 @@ export function ProductOpname() {
 
       <Card panel>
         <CardHeader>
-          <CardTitle className="text-base">{selected ? `2. Hitung fisik: ${selected.name}` : '2. Hitung fisik'}</CardTitle>
+          <CardTitle className="text-base">
+            {selected
+              ? `2. Hitung fisik: ${selected.name}${acRoleLabel(selected) ? ` (${acRoleLabel(selected)})` : ''}`
+              : '2. Hitung fisik'}
+          </CardTitle>
           {selected && <CardDescription>Ketik jumlah unit yang benar-benar ada di gudang.</CardDescription>}
         </CardHeader>
         <CardContent className="grid gap-4">
@@ -231,7 +244,7 @@ export function ProductOpname() {
         open={confirming}
         onOpenChange={setConfirming}
         title="Kurangi stok AC?"
-        description={`${selected?.name}: stok dari ${system} menjadi ${physical} unit. ${system - (physical ?? 0)} unit yang paling baru masuk dihapus. Alasan: ${reason ? OPNAME_REDUCTION_REASONS[reason] : '-'}.`}
+        description={`${selected?.name}${selected && acRoleLabel(selected) ? ` (${acRoleLabel(selected)})` : ''}: stok dari ${system} menjadi ${physical} unit. ${system - (physical ?? 0)} unit yang paling baru masuk dihapus. Alasan: ${reason ? OPNAME_REDUCTION_REASONS[reason] : '-'}.`}
         confirmLabel="Ya, kurangi"
         destructive
         onConfirm={() => mutation.mutate()}

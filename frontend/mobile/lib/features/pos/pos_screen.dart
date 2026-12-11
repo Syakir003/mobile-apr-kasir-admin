@@ -3,6 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../../data/models/installation_package.dart';
+import '../../data/models/sparepart.dart';
+import '../master/master_providers.dart';
+import '../master/package/package_list_screen.dart' show packageCostPerUnit;
 import 'cart_state.dart';
 import 'item_picker_sheet.dart';
 import 'pos_providers.dart';
@@ -85,7 +89,7 @@ class PosScreen extends ConsumerWidget {
                             for (var i = 0; i < cart.lines.length; i++) ...[
                               if (i > 0) const Divider(height: 1, thickness: 1, color: AppColors.slate100),
                               _CartLineTile(
-                                key: ValueKey('${cart.lines[i].kind.name}-${cart.lines[i].refId}'),
+                                key: ValueKey('${lineMatchKey(cart.lines[i])}-${cart.lines[i].pairGroupKey ?? ''}'),
                                 index: i,
                               ),
                             ],
@@ -315,6 +319,64 @@ class _CartLineTileState extends ConsumerState<_CartLineTile> {
     super.dispose();
   }
 
+  /// Harga jual baris produk boleh diubah kasir (sama dengan web; dikirim sebagai `unitPriceOverride`).
+  Future<void> _editPrice(CartLine line) async {
+    final controller = TextEditingController(text: line.unitPrice > 0 ? formatRupiahInput(line.unitPrice) : '');
+    final value = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Harga satuan'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(line.name, style: const TextStyle(fontSize: 13, color: AppColors.textMuted)),
+          const SizedBox(height: 10),
+          AppMoneyField(
+            key: const Key('line-price-field'),
+            label: 'Harga per ${line.unit}',
+            controller: controller,
+            helper: line.priceNeedsInput ? 'Kalau dikosongkan, dihitung Rp 0.' : null,
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+          FilledButton(
+            key: const Key('line-price-save'),
+            onPressed: () => Navigator.pop(ctx, parseRupiahInput(controller.text)),
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (value != null) ref.read(cartProvider.notifier).setUnitPrice(widget.index, value);
+  }
+
+  /// Jumlah sparepart diketik: eceran boleh pecahan (mis. 1,5 m), utuh bulat.
+  Future<void> _editQty(CartLine line) async {
+    final controller = TextEditingController(text: _qtyText(line.qty));
+    final value = await showDialog<num>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Jumlah'),
+        content: AppNumberField(
+          key: const Key('line-qty-field'),
+          label: '${line.name} (${line.unit})',
+          decimal: line.saleKind != 'utuh',
+          controller: controller,
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+          FilledButton(
+            key: const Key('line-qty-save'),
+            onPressed: () => Navigator.pop(ctx, num.tryParse(controller.text.trim().replaceAll(',', '.'))),
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (value != null) ref.read(cartProvider.notifier).setQtyExact(widget.index, value);
+  }
+
   @override
   Widget build(BuildContext context) {
     final cart = ref.watch(cartProvider);
@@ -322,8 +384,32 @@ class _CartLineTileState extends ConsumerState<_CartLineTile> {
     final line = cart.lines[widget.index];
     final notifier = ref.read(cartProvider.notifier);
     final isProduct = line.kind == CartItemKind.product;
+    final isSparepart = line.kind == CartItemKind.sparepart;
     // Harga Rp 0 tetap boleh di-checkout (keputusan 2026-12-10), tapi ditandai supaya kasir sadar.
-    final noPrice = isProduct && line.unitPrice <= 0;
+    final noPrice = isProduct && !line.isSplitOutdoor && line.unitPrice <= 0;
+    // Installer/Reseller tidak mendapat pemasangan; Outdoor Split ikut pemasangan Indoor-nya.
+    final canInstall = isProduct && !line.isSplitOutdoor && !cart.nonRetail;
+    final tags = [
+      if (line.isSplit) line.pairRole == 'outdoor' ? 'Split • Outdoor' : 'Split • Indoor',
+      if (line.singleUnit) 'Unit satuan dari paket',
+      if (isSparepart && line.saleKind != null) line.saleKind == 'utuh' ? 'Utuh' : 'Eceran',
+    ];
+
+    final priceLabel = line.isSplitOutdoor
+        ? 'Rp 0 (ikut harga paket di Indoor)'
+        : noPrice
+            ? 'Belum ada harga (Rp 0)'
+            : line.kind == CartItemKind.service
+                ? 'Jasa • ${formatRupiah(line.unitPrice)}'
+                : '${formatRupiah(line.unitPrice)} / ${line.unit}';
+    final priceText = Text(
+      priceLabel,
+      style: TextStyle(
+        fontSize: 11.5,
+        fontWeight: noPrice ? FontWeight.w600 : FontWeight.w400,
+        color: noPrice ? AppColors.amberInk : AppColors.slate500,
+      ),
+    );
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 11, 10, 11),
@@ -346,24 +432,31 @@ class _CartLineTileState extends ConsumerState<_CartLineTile> {
               ),
             ],
           ),
+          if (tags.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Wrap(spacing: 6, runSpacing: 4, children: [for (final t in tags) _Tag(t, warn: t.startsWith('Unit satuan'))]),
+          ],
           const SizedBox(height: 6),
           Row(
             children: [
               Expanded(
-                child: Text(
-                  noPrice
-                      ? 'Belum ada harga (Rp 0)'
-                      : line.kind == CartItemKind.service
-                          ? 'Jasa • ${formatRupiah(line.unitPrice)}'
-                          : '${formatRupiah(line.unitPrice)} / ${line.unit}',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: noPrice ? FontWeight.w600 : FontWeight.w400,
-                    color: noPrice ? AppColors.amberInk : AppColors.slate500,
-                  ),
-                ),
+                child: isProduct && !line.isSplitOutdoor
+                    ? InkWell(
+                        key: Key('line-price-${widget.index}'),
+                        onTap: () => _editPrice(line),
+                        borderRadius: BorderRadius.circular(AppRadius.sm),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Flexible(child: priceText),
+                            const SizedBox(width: 4),
+                            const Icon(Icons.edit_outlined, size: 14, color: AppColors.slate500),
+                          ]),
+                        ),
+                      )
+                    : priceText,
               ),
-              if (isProduct) ...[
+              if (canInstall) ...[
                 _InstallChip(
                   key: Key('install-switch-${widget.index}'),
                   on: line.withInstallation,
@@ -377,10 +470,18 @@ class _CartLineTileState extends ConsumerState<_CartLineTile> {
                 onMinus: () => notifier.setQty(widget.index, line.qty - 1),
                 onPlus: () => notifier.setQty(widget.index, line.qty + 1),
                 onRemove: () => notifier.removeAt(widget.index),
+                onTapQty: isSparepart ? () => _editQty(line) : null,
               ),
             ],
           ),
-          if (isProduct && line.withInstallation) ...[
+          if (line.priceNeedsInput && line.unitPrice <= 0)
+            const Padding(
+              padding: EdgeInsets.only(top: 2),
+              child: Text('Harga belum diisi. Ketuk harga untuk mengisi; kalau dikosongkan, dihitung Rp 0.',
+                  style: TextStyle(fontSize: 11.5, color: AppColors.amberInk)),
+            ),
+          if (isSparepart) _SparepartStockInfo(line: line, lines: cart.lines),
+          if (canInstall && line.withInstallation) ...[
             const SizedBox(height: 10),
             AppTextField(
               fieldKey: Key('room-location-${widget.index}'),
@@ -390,10 +491,106 @@ class _CartLineTileState extends ConsumerState<_CartLineTile> {
               onChanged: (v) => notifier.setInstallation(widget.index, roomLocation: v),
             ),
             const SizedBox(height: 10),
+            _PackageDropdown(index: widget.index, line: line),
+            const SizedBox(height: 10),
             _TechnicianDropdown(index: widget.index, line: line),
           ],
         ],
       ),
+    );
+  }
+}
+
+String _qtyText(num v) => (v == v.roundToDouble() ? v.toInt().toString() : v.toString()).replaceAll('.', ',');
+
+class _Tag extends StatelessWidget {
+  const _Tag(this.text, {this.warn = false});
+  final String text;
+  final bool warn;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: warn ? AppColors.amberSurface : AppColors.slate100,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+      ),
+      child: Text(text,
+          style: TextStyle(
+              fontSize: 10.5, fontWeight: FontWeight.w600, color: warn ? AppColors.amberInk : AppColors.slate600)),
+    );
+  }
+}
+
+/// Stok sparepart di keranjang (satuan kecil): baris Utuh dikali isi kemasan, dan sparepart yang sama di dua baris
+/// (Utuh + Eceran) memakai stok yang sama. Sama dengan info stok di keranjang web.
+class _SparepartStockInfo extends ConsumerWidget {
+  const _SparepartStockInfo({required this.line, required this.lines});
+  final CartLine line;
+  final List<CartLine> lines;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final list = ref.watch(sparepartListProvider).valueOrNull ?? const <Sparepart>[];
+    Sparepart? sp;
+    for (final s in list) {
+      if (s.id == line.refId) sp = s;
+    }
+    if (sp == null) return const SizedBox.shrink();
+    final pack = sp.packSize ?? 1;
+    num used = 0;
+    for (final l in lines) {
+      if (l.kind == CartItemKind.sparepart && l.refId == line.refId) used += l.qty * (l.saleKind == 'utuh' ? pack : 1);
+    }
+    num r2(num v) => (v * 100).round() / 100;
+    final left = r2(sparepartAvailable(sp) - used);
+    final over = left < 0;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Text(
+        'Stok ${_qtyText(sparepartAvailable(sp))} ${sp.unit} • di keranjang ${_qtyText(r2(used))} ${sp.unit} • '
+        '${over ? 'kurang ${_qtyText(-left)} ${sp.unit}' : 'sisa ${_qtyText(left)} ${sp.unit}'}',
+        style: TextStyle(
+          fontSize: 11.5,
+          fontWeight: over ? FontWeight.w600 : FontWeight.w400,
+          color: over ? AppColors.danger : AppColors.slate500,
+        ),
+      ),
+    );
+  }
+}
+
+/// Paket instalasi (opsional) untuk semua unit baris ini; item paket ditagihkan sebagai baris tersendiri per unit.
+class _PackageDropdown extends ConsumerWidget {
+  const _PackageDropdown({required this.index, required this.line});
+  final int index;
+  final CartLine line;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final packages = (ref.watch(packageListProvider).valueOrNull ?? const <InstallationPackage>[])
+        .where((p) => p.active)
+        .toList();
+    final selected = packages.any((p) => p.id == line.packageId) ? line.packageId : null;
+    return AppSelectField<String>(
+      key: Key('package-$index'),
+      label: 'Paket Instalasi',
+      hint: 'Tanpa paket',
+      value: selected,
+      helper: line.packageId != null && line.withInstallation
+          ? 'Biaya paket ${formatRupiah(line.packageCostPerUnit)} × ${_qtyText(line.qty)} unit = '
+              '${formatRupiah(line.packageTotal)}'
+          : 'Opsional. Isi paket ditagihkan per unit yang dipasang.',
+      items: [
+        const DropdownMenuItem(value: '', child: Text('Tanpa paket')),
+        for (final p in packages)
+          DropdownMenuItem(value: p.id, child: Text('${p.name} (+${formatRupiah(packageCostPerUnit(p))}/unit)')),
+      ],
+      onChanged: (id) {
+        final pkg = packages.where((p) => p.id == id).firstOrNull;
+        ref.read(cartProvider.notifier).setPackage(index, pkg);
+      },
     );
   }
 }
@@ -439,12 +636,16 @@ class _QtyStepper extends StatelessWidget {
     required this.onMinus,
     required this.onPlus,
     required this.onRemove,
+    this.onTapQty,
   });
   final int index;
   final num qty;
   final VoidCallback onMinus;
   final VoidCallback onPlus;
   final VoidCallback onRemove;
+
+  /// Sparepart: ketuk angka untuk mengetik jumlah (eceran boleh pecahan).
+  final VoidCallback? onTapQty;
 
   @override
   Widget build(BuildContext context) {
@@ -462,7 +663,14 @@ class _QtyStepper extends StatelessWidget {
           icon: Icon(last ? Icons.delete_outline : Icons.remove),
           onPressed: last ? onRemove : onMinus,
         ),
-        Text('$qty', style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.slate900)),
+        InkWell(
+          key: Key('qty-$index'),
+          onTap: onTapQty,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+            child: Text(_qtyText(qty), style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.slate900)),
+          ),
+        ),
         IconButton(
           key: Key('qty-plus-$index'),
           tooltip: 'Tambah',

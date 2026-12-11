@@ -1,3 +1,4 @@
+import 'package:epos_ac/data/models/installation_package.dart';
 import 'package:epos_ac/data/models/product.dart';
 import 'package:epos_ac/data/models/service_item.dart';
 import 'package:epos_ac/data/models/sparepart.dart';
@@ -40,6 +41,7 @@ Widget _host({
       sparepartRepositoryProvider.overrideWithValue(spareparts),
       serviceRepositoryProvider.overrideWithValue(services),
       techniciansProvider.overrideWith((ref) => Stream.value(const [])),
+      packageRepositoryProvider.overrideWithValue(FakeCrudRepository<InstallationPackage>()),
     ],
     child: MaterialApp.router(routerConfig: router),
   );
@@ -233,5 +235,77 @@ void main() {
     await tester.tap(find.byKey(const Key('pick-minus-p1')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('pick-add-p1')), findsOneWidget);
+  });
+
+  testWidgets('Split: satu ketukan menambah Indoor + Outdoor (Outdoor Rp 0); Indoor saja untuk produk yang sama ditolak',
+      (tester) async {
+    _useTallViewport(tester);
+    const indoor = Product(
+      id: 'in1',
+      name: 'Indoor Daikin 1PK',
+      brand: 'Daikin',
+      type: 'FTV25',
+      pk: 1,
+      inverter: false,
+      buyPrice: 0,
+      sellPrice: 4000000,
+      stock: 3,
+      category: 'AC 1 PK',
+      acRole: 'indoor',
+      pairedProductId: 'out1',
+      pairedProductName: 'Outdoor Daikin 1PK',
+    );
+    const outdoor = Product(
+      id: 'out1',
+      name: 'Outdoor Daikin 1PK',
+      brand: 'Daikin',
+      type: 'RV25',
+      pk: 1,
+      inverter: false,
+      buyPrice: 0,
+      sellPrice: 0,
+      stock: 2,
+      category: 'AC 1 PK',
+      acRole: 'outdoor',
+    );
+    final products = FakeCrudRepository<Product>(seed: [const MapEntry('in1', indoor), const MapEntry('out1', outdoor)]);
+    final spareparts = FakeCrudRepository<Sparepart>();
+    final services = FakeCrudRepository<ServiceItem>();
+    addTearDown(products.dispose);
+    addTearDown(spareparts.dispose);
+    addTearDown(services.dispose);
+
+    await tester.pumpWidget(_host(products: products, spareparts: spareparts, services: services));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add-item')));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Paket siap 2 • Indoor 3 • Outdoor 2', findRichText: true), findsOneWidget);
+    await tester.tap(find.byKey(const Key('pick-add-split-in1')));
+    await tester.pumpAndSettle();
+    expect(find.text('2 barang di keranjang'), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const Key('picker-total'))).data, 'Rp 4.000.000');
+    // Jumlah Split dibatasi stok sisi terkecil (Outdoor 2).
+    await tester.tap(find.byKey(const Key('pick-plus-split-in1')));
+    await tester.tap(find.byKey(const Key('pick-plus-split-in1')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.byKey(const Key('picker-total'))).data, 'Rp 8.000.000');
+
+    await tester.tap(find.text('Indoor'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('pick-add-unit-in1')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('sudah ada di keranjang sebagai bagian Split'), findsOneWidget);
+    expect(find.text('2 barang di keranjang'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('picker-done')));
+    await tester.pumpAndSettle();
+    expect(find.text('Rp 0 (ikut harga paket di Indoor)'), findsOneWidget);
+    // Hapus satu sisi = pasangannya ikut terhapus.
+    await tester.tap(find.byKey(const Key('qty-minus-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('remove-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Keranjang masih kosong.'), findsOneWidget);
   });
 }

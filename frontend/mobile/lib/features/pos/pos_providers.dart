@@ -2,145 +2,159 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_client.dart';
 import '../../data/models/member.dart';
+import '../../data/models/installation_package.dart';
+import '../../data/models/product.dart';
+import '../../data/models/sparepart.dart';
+import '../master/master_providers.dart';
+import '../master/package/package_list_screen.dart' show packageCostPerUnit;
 import 'cart_state.dart';
 
 /// State keranjang aktif untuk satu sesi transaksi POS.
 ///
-/// Semua mutasi harga/stok yang sesungguhnya terjadi lewat RPC Postgres
-/// `checkout_transaction` (ADR-2) — notifier ini hanya mengelola state UI
-/// client-side (pratinjau) sebelum payload dikirim.
+/// Cara kerjanya SAMA dengan kasir web (`pos/page.tsx`): Split Indoor+Outdoor, unit satuan dari paket, harga manual,
+/// tipe pembeli, sparepart utuh/eceran, paket instalasi. Aturan murninya ada di `cart_state.dart` (teruji tanpa UI).
+/// Harga & stok sebenarnya tetap diputuskan server saat `POST /pos/checkout`.
 class CartNotifier extends Notifier<Cart> {
   @override
   Cart build() => const Cart();
 
-  /// Menambah [line] ke keranjang. Baris dengan kind+refId sama digabung
-  /// qty-nya (lihat [mergeCartLine]) — ini JUGA mencocokkan validasi server
-  /// yang menolak item duplikat kind+refId.
-  void addLine(CartLine line) {
-    state = state.copyWith(lines: mergeCartLine(state.lines, line));
+  int _groupSeq = 0;
+
+  void _setLines(List<CartLine> lines) => state = state.copyWith(lines: lines);
+
+  /// Menambah [line] (digabung dengan baris yang sama). Mengembalikan pesan galat bila bentrok cara jual (Split vs
+  /// unit satuan untuk produk yang sama), atau null bila berhasil.
+  String? addLine(CartLine line) {
+    if (line.kind == CartItemKind.product) {
+      final split = line.isSplit;
+      final clash = modeConflict(state.lines, [line.refId], split: split);
+      if (clash != null) return modeConflictMessage(clash, split: split);
+    }
+    _setLines(mergeCartLine(state.lines, line));
+    return null;
   }
 
-  /// Mengatur qty baris ke-[index]. Qty <= 0 diabaikan (gunakan [removeAt]
-  /// untuk menghapus baris). Unit AC terpilih yang melebihi qty baru dipangkas
-  /// agar jumlah unit tidak pernah melampaui qty (ditolak server).
-  void setQty(int index, num qty) {
-    if (qty <= 0) return;
+  /// Produk biasa (tanpa pasangan, atau unit Indoor/Outdoor yang berdiri sendiri).
+  String? addProduct(Product p) => addLine(productLine(p, state.tier));
+
+  /// Paket Split: Indoor + Outdoor sekaligus, qty selalu sama.
+  String? addSplit(Product indoor, Product outdoor) {
+    final clash = modeConflict(state.lines, [indoor.id, outdoor.id], split: true);
+    if (clash != null) return modeConflictMessage(clash, split: true);
+    _groupSeq++;
+    final key = '${DateTime.now().microsecondsSinceEpoch}-$_groupSeq';
+    _setLines([...state.lines, ...splitLines(indoor, outdoor, state.tier, key)]);
+    return null;
+  }
+
+  /// Indoor saja / Outdoor saja dari produk berpasangan (harga diisi kasir).
+  String? addSingleUnit(Product p) => addLine(singleUnitLine(p, state.tier));
+
+  String? addSparepart(Sparepart s, {String? saleKind}) => addLine(sparepartLine(s, state.tier, saleKind: saleKind));
+
+  /// Qty baris [index] (pasangan Split ikut, dibatasi stok). Qty <= 0 diabaikan; pakai [removeAt] untuk menghapus.
+  void setQty(int index, num qty) => _setLines(setLineQty(state.lines, index, qty));
+
+  /// Qty sparepart diketik (eceran boleh pecahan 2 desimal, utuh bulat).
+  void setQtyExact(int index, num qty) => _setLines(setLineQtyExact(state.lines, index, qty));
+
+  /// Hapus baris [index]; pasangan Split ikut terhapus.
+  void removeAt(int index) => _setLines(removeLine(state.lines, index));
+
+  /// Harga jual manual baris produk (dikirim sebagai `unitPriceOverride`).
+  void setUnitPrice(int index, int value) {
     final lines = [...state.lines];
-    final line = lines[index];
-    final maxUnits = qty.round();
-    lines[index] = line.copyWith(
-      qty: qty,
-      unitIds: line.unitIds.length > maxUnits
-          ? line.unitIds.sublist(0, maxUnits)
-          : null,
-    );
-    state = state.copyWith(lines: lines);
+    lines[index] = lines[index].copyWith(unitPrice: value < 0 ? 0 : value, priceEdited: true);
+    _setLines(lines);
   }
 
-  void removeAt(int index) {
-    final lines = [...state.lines]..removeAt(index);
-    state = state.copyWith(lines: lines);
+  /// Pemasangan baris product ke-[index]. [enabled] ikut ke pasangan Split. [technicianIds] (maks 5) hanya
+  /// diterapkan bila diisi; daftar kosong = "Belum ditentukan".
+  void setInstallation(int index, {bool? enabled, String? roomLocation, List<String>? technicianIds}) {
+    var lines = state.lines;
+    if (enabled != null) lines = setLineInstallation(lines, index, enabled);
+    if (roomLocation != null || technicianIds != null) {
+      lines = [...lines];
+      lines[index] = lines[index].copyWith(roomLocation: roomLocation, technicianIds: technicianIds);
+    }
+    _setLines(lines);
   }
 
-  /// Mengatur toggle pemasangan pada baris product ke-[index].
-  ///
-  /// [technicianIds] (semua setara, maks 5) hanya diterapkan bila diisi; daftar kosong = "Belum ditentukan".
-  void setInstallation(
-    int index, {
-    bool? enabled,
-    String? roomLocation,
-    List<String>? technicianIds,
-  }) {
+  /// Paket instalasi baris [index]; null = tanpa paket.
+  void setPackage(int index, InstallationPackage? pkg) {
     final lines = [...state.lines];
-    lines[index] = lines[index].copyWith(
-      withInstallation: enabled,
-      roomLocation: roomLocation,
-      technicianIds: technicianIds,
-    );
-    state = state.copyWith(lines: lines);
+    lines[index] = pkg == null
+        ? lines[index].copyWith(clearPackage: true)
+        : lines[index].copyWith(packageId: pkg.id, packageCostPerUnit: packageCostPerUnit(pkg));
+    _setLines(lines);
   }
 
   void setDiscount(int value) => state = state.copyWith(discount: value);
 
-  void setTaxPercent(double value) =>
-      state = state.copyWith(taxPercent: value);
+  void setDiscountReason(String value) => state = state.copyWith(discountReason: value);
 
-  void setTransportFee(int value) =>
-      state = state.copyWith(transportFee: value);
+  void setTaxPercent(double value) => state = state.copyWith(taxPercent: value);
+
+  void setTransportFee(int value) => state = state.copyWith(transportFee: value);
 
   void setCustomer({String? name, String? phone, String? address}) {
-    state = state.copyWith(
-      customerName: name,
-      customerPhone: phone,
-      customerAddress: address,
-    );
+    state = state.copyWith(customerName: name, customerPhone: phone, customerAddress: address);
   }
 
-  /// Memilih member terdaftar sebagai pelanggan transaksi: data pelanggan
-  /// diisi dari master member agar nomor HP persis sama dengan yang tersimpan
-  /// (server mencocokkan member lewat nomor HP — salah ketik satu digit
-  /// membuat member kembar). Unit AC yang sudah terpilih di baris jasa
-  /// direset karena unit milik member lama tidak berlaku lagi.
-  void selectMember(Member member) {
+  /// Menyesuaikan keranjang ke tipe pembeli [next]. Mengembalikan nama barang yang dikeluarkan (Jasa / sparepart tanpa
+  /// harga tipe itu) untuk diberitahukan ke kasir; null bila keranjang tidak berubah.
+  List<String>? _applyTier(String next) {
+    if (next == state.tier) return null;
+    final res = applyTierToLines(
+      state.lines,
+      next,
+      products: ref.read(productListProvider).valueOrNull ?? const [],
+      spareparts: ref.read(sparepartListProvider).valueOrNull ?? const [],
+    );
+    _setLines(res.lines);
+    return res.dropped;
+  }
+
+  /// Tipe pembeli untuk pelanggan BARU. Mengembalikan barang yang dikeluarkan (lihat [_applyTier]).
+  List<String>? setNewMemberTier(String tier) {
+    final dropped = state.memberId.isEmpty ? _applyTier(tier) : null;
+    state = state.copyWith(newMemberTier: tier);
+    return dropped;
+  }
+
+  /// Memilih member terdaftar sebagai pelanggan: data pelanggan dari master member, dikirim dengan `memberId`, dan
+  /// harga keranjang mengikuti tipe pembeli member itu.
+  List<String>? selectMember(Member member) {
+    final tier = kPriceTiers.contains(member.priceTier) ? member.priceTier : 'retail';
+    final dropped = _applyTier(tier);
     state = state.copyWith(
       memberId: member.id,
+      memberTier: tier,
       customerName: member.name,
       customerPhone: member.phone,
       customerAddress: member.address,
-      lines: _linesWithoutUnits(),
     );
+    return dropped;
   }
 
-  /// Melepas pilihan member dan mengosongkan data pelanggan (pelanggan baru
-  /// yang akan dibuatkan member otomatis oleh server saat checkout).
-  void clearMember() {
+  /// Melepas pilihan member (kembali ke pelanggan baru Ritel). Kode voucher ikut dikosongkan: voucher menempel ke
+  /// satu member.
+  List<String>? clearMember() {
+    final dropped = _applyTier('retail');
     state = state.copyWith(
       clearMember: true,
+      newMemberTier: 'retail',
       customerName: '',
       customerPhone: '',
       customerAddress: '',
-      lines: _linesWithoutUnits(),
+      voucherCode: '',
     );
-  }
-
-  List<CartLine> _linesWithoutUnits() => [
-        for (final line in state.lines)
-          line.unitIds.isEmpty ? line : line.copyWith(unitIds: const []),
-      ];
-
-  /// Menandai/melepas unit AC pada baris jasa ke-[index]. Penambahan diabaikan
-  /// bila jumlah unit sudah mencapai qty baris (satu unit = satu job).
-  void toggleServiceUnit(int index, String unitId) {
-    final line = state.lines[index];
-    if (line.kind != CartItemKind.service) return;
-    final selected = [...line.unitIds];
-    if (selected.remove(unitId)) {
-      _replaceLine(index, line.copyWith(unitIds: selected));
-      return;
-    }
-    if (selected.length >= line.qty.round()) return;
-    _replaceLine(index, line.copyWith(unitIds: [...selected, unitId]));
-  }
-
-  /// Teknisi (semua setara) untuk seluruh unit pada baris jasa ke-[index]. Kosong =
-  /// "Belum ditentukan" (job lahir berstatus menunggu penugasan).
-  void setServiceTechnicians(int index, List<String> technicianIds) {
-    _replaceLine(
-      index,
-      state.lines[index].copyWith(technicianIds: technicianIds),
-    );
-  }
-
-  void _replaceLine(int index, CartLine line) {
-    final lines = [...state.lines];
-    lines[index] = line;
-    state = state.copyWith(lines: lines);
+    return dropped;
   }
 
   void setNotes(String value) => state = state.copyWith(notes: value);
 
-  void setVoucherCode(String value) =>
-      state = state.copyWith(voucherCode: value);
+  void setVoucherCode(String value) => state = state.copyWith(voucherCode: value);
 
   /// Mengosongkan keranjang. Dipanggil setelah checkout sukses.
   void clear() => state = const Cart();
@@ -166,27 +180,99 @@ final techniciansProvider =
   }
 });
 
-/// Memanggil `POST /pos/checkout` (dulu RPC `checkout_transaction` langsung
-/// dari client — sekarang diproksi lewat NestJS, tapi RPC Postgres yang sama
-/// persis yang dijalankan di baliknya, jadi bentuk payload tidak berubah).
-/// Dipisah sebagai provider agar mudah di-override fake pada widget test
-/// (pola `acUnitBarcodeGeneratorProvider` di `member_providers.dart`).
-final checkoutCallerProvider = Provider<
-    Future<({String invoiceId, String invoiceNumber})> Function(
-        Map<String, dynamic>)>((ref) {
+/// Peringatan "jual di bawah/pas modal" dari server (`CheckoutWarning`).
+class CheckoutWarning {
+  const CheckoutWarning({
+    required this.name,
+    required this.buyPrice,
+    required this.sellPrice,
+    required this.discount,
+    required this.effectivePrice,
+  });
+  final String name;
+  final int buyPrice;
+  final int sellPrice;
+  final int discount;
+  final int effectivePrice;
+}
+
+/// Peringatan "jual 1 unit dari paket AC" (`SingleUnitWarning`): modal dicatat per paket.
+class SingleUnitWarning {
+  const SingleUnitWarning({
+    required this.name,
+    required this.unitRole,
+    required this.packageName,
+    required this.packageBuyPrice,
+    required this.sellPrice,
+    required this.qty,
+  });
+  final String name;
+  final String unitRole;
+  final String packageName;
+  final int? packageBuyPrice; // null = modal belum diisi
+  final int sellPrice;
+  final num qty;
+}
+
+/// Hasil `POST /pos/checkout`. `confirm_required` (HTTP 200) = transaksi BELUM dibuat; kasir harus menyetujui
+/// peringatan lalu mengirim ulang dengan `confirmOverride: true` (sama dengan dialog di kasir web).
+class CheckoutResult {
+  const CheckoutResult.ok({required this.invoiceId, required this.invoiceNumber})
+      : confirmRequired = false,
+        warnings = const [],
+        singleUnitWarnings = const [];
+  const CheckoutResult.confirm({required this.warnings, required this.singleUnitWarnings})
+      : confirmRequired = true,
+        invoiceId = '',
+        invoiceNumber = '';
+
+  final bool confirmRequired;
+  final String invoiceId;
+  final String invoiceNumber;
+  final List<CheckoutWarning> warnings;
+  final List<SingleUnitWarning> singleUnitWarnings;
+}
+
+/// Memanggil `POST /pos/checkout`. Dipisah sebagai provider agar mudah di-override fake pada widget test.
+final checkoutCallerProvider = Provider<Future<CheckoutResult> Function(Map<String, dynamic>)>((ref) {
   const api = ApiClient();
   return (payload) => sendCheckout(api.post, payload);
 });
 
-/// Dipisah dari [checkoutCallerProvider] agar testable tanpa sesi Supabase
-/// nyata — [post] adalah `ApiClient.post` sungguhan atau fake pada test.
-Future<({String invoiceId, String invoiceNumber})> sendCheckout(
+int _int(Object? v) => (v is num ? v : num.tryParse('$v') ?? 0).round();
+
+/// Dipisah dari [checkoutCallerProvider] agar testable; [post] adalah `ApiClient.post` sungguhan atau fake.
+Future<CheckoutResult> sendCheckout(
   Future<dynamic> Function(String path, {Object? body}) post,
   Map<String, dynamic> payload,
 ) async {
-  final result = await post('/pos/checkout', body: payload);
-  final data = result as Map;
-  return (
+  final data = await post('/pos/checkout', body: payload) as Map;
+  if (data['status'] == 'confirm_required') {
+    return CheckoutResult.confirm(
+      warnings: [
+        for (final w in (data['warnings'] as List? ?? const []).cast<Map>())
+          CheckoutWarning(
+            name: '${w['name'] ?? ''}',
+            buyPrice: _int(w['buyPrice']),
+            sellPrice: _int(w['sellPrice']),
+            discount: _int(w['discount']),
+            effectivePrice: _int(w['effectivePrice']),
+          ),
+      ],
+      singleUnitWarnings: [
+        for (final w in (data['singleUnitWarnings'] as List? ?? const []).cast<Map>())
+          SingleUnitWarning(
+            name: '${w['name'] ?? ''}',
+            unitRole: '${w['unitRole'] ?? ''}',
+            packageName: '${w['packageName'] ?? ''}',
+            packageBuyPrice: w['packageBuyPrice'] == null ? null : _int(w['packageBuyPrice']),
+            sellPrice: _int(w['sellPrice']),
+            qty: (w['qty'] as num?) ?? 1,
+          ),
+      ],
+    );
+  }
+  return CheckoutResult.ok(
     invoiceId: (data['invoiceId'] as String?) ?? '',
     invoiceNumber: (data['invoiceNumber'] as String?) ?? '',
   );

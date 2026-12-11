@@ -32,6 +32,32 @@ void main() {
       expect(result.invoiceNumber, 'INV-20260918-0001');
     });
 
+    test('status confirm_required dibaca sebagai permintaan konfirmasi, BUKAN transaksi berhasil', () async {
+      final result = await sendCheckout(
+        (path, {body}) async => {
+          'status': 'confirm_required',
+          'warnings': [
+            {'name': 'AC 1PK', 'buyPrice': 3000000, 'sellPrice': 2500000, 'discount': 0, 'effectivePrice': 2500000},
+          ],
+          'singleUnitWarnings': [
+            {
+              'name': 'Indoor 1PK',
+              'unitRole': 'indoor',
+              'packageName': 'Daikin 1PK',
+              'packageBuyPrice': null,
+              'sellPrice': 1500000,
+              'qty': 1,
+            },
+          ],
+        },
+        const {},
+      );
+      expect(result.confirmRequired, isTrue);
+      expect(result.invoiceId, isEmpty);
+      expect(result.warnings.single.buyPrice, 3000000);
+      expect(result.singleUnitWarnings.single.packageBuyPrice, isNull);
+    });
+
     test('error HTTP (mis. diskon melebihi subtotal) diteruskan apa adanya',
         () async {
       Future<void> call() => sendCheckout(

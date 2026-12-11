@@ -1,0 +1,75 @@
+{
+  "customer": {
+    "name": "Budi",
+    "phone": "+6281234567890",
+    "address": "Gresik",
+    "priceTier": "retail"
+  },
+  "items": [
+    {
+      "kind": "product",
+      "refId": "prd-in",
+      "qty": 2
+    },
+    {
+      "kind": "product",
+      "refId": "prd-out",
+      "qty": 2,
+      "unitPriceOverride": 0,
+      "pairedWithItemIndex": 0
+    },
+    {
+      "kind": "product",
+      "refId": "prd-in2",
+      "qty": 1,
+      "unitPriceOverride": 2200000
+    },
+    {
+      "kind": "sparepart",
+      "refId": "sp-pipa",
+      "qty": 1,
+      "saleKind": "utuh"
+    },
+    {
+      "kind": "sparepart",
+      "refId": "sp-pipa",
+      "qty": 2.5,
+      "saleKind": "eceran"
+    },
+    {
+      "kind": "service",
+      "refId": "jasa-cuci",
+      "qty": 1
+    }
+  ],
+  "discount": 50000,
+  "taxPercent": 11.0,
+  "transportFee": 25000,
+  "discountReason": "Pelanggan lama",
+  "notes": "Pasang pagi",
+  "installations": [
+    {
+      "itemIndexes": [
+        0,
+        1
+      ],
+      "roomLocation": "Kamar Utama",
+      "packageId": "pkg-1",
+      "technicianIds": [
+        "tek-1"
+      ]
+    },
+    {
+      "itemIndexes": [
+        0,
+        1
+      ],
+      "roomLocation": "Kamar Utama",
+      "packageId": "pkg-1",
+      "technicianIds": [
+        "tek-1"
+      ]
+    }
+  ],
+  "voucherCode": "VCR-ABC"
+}

@@ -1,4 +1,4 @@
-import 'package:epos_ac/data/models/ac_unit.dart';
+import 'package:epos_ac/core/utils/phone.dart';
 import 'package:epos_ac/data/models/member.dart';
 import 'package:epos_ac/features/members/member_providers.dart';
 import 'package:epos_ac/features/pos/cart_state.dart';
@@ -11,7 +11,6 @@ import 'package:epos_ac/data/models/app_user.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../support/fake_ac_unit_repository.dart';
 import '../../support/fake_crud_repository.dart';
 
 /// Notifier yang mem-build state awal dari [seed] — dipakai untuk
@@ -28,11 +27,8 @@ class _SeededCartNotifier extends CartNotifier {
 
 Widget _host({
   required Cart seed,
-  required Future<({String invoiceId, String invoiceNumber})> Function(
-          Map<String, dynamic>)
-      caller,
+  required Future<CheckoutResult> Function(Map<String, dynamic>) caller,
   FakeCrudRepository<Member>? memberRepo,
-  FakeAcUnitRepository? unitRepo,
 }) {
   final router = GoRouter(
     initialLocation: '/pos/checkout',
@@ -55,7 +51,6 @@ Widget _host({
       checkoutCallerProvider.overrideWithValue(caller),
       if (memberRepo != null)
         memberRepositoryProvider.overrideWithValue(memberRepo),
-      if (unitRepo != null) acUnitRepositoryProvider.overrideWithValue(unitRepo),
       techniciansProvider.overrideWith((ref) => Stream.value(const [])),
     ],
     child: MaterialApp.router(routerConfig: router),
@@ -88,7 +83,7 @@ void main() {
       seed: const Cart(),
       caller: (payload) async {
         called = true;
-        return (invoiceId: 'inv1', invoiceNumber: 'INV-X');
+        return CheckoutResult.ok(invoiceId: 'inv1', invoiceNumber: 'INV-X');
       },
     ));
     await tester.pumpAndSettle();
@@ -110,7 +105,7 @@ void main() {
       seed: seed,
       caller: (payload) async {
         captured = payload;
-        return (invoiceId: 'inv1', invoiceNumber: 'INV-X');
+        return CheckoutResult.ok(invoiceId: 'inv1', invoiceNumber: 'INV-X');
       },
     ));
     await tester.pumpAndSettle();
@@ -127,6 +122,38 @@ void main() {
     expect(captured!['customer'], containsPair('address', 'Gresik'));
   });
 
+  testWidgets('nomor HP salah ditolak di kolom (seperti web), caller tidak terpanggil; setelah dibetulkan terkirim',
+      (tester) async {
+    _useTallViewport(tester);
+    var calls = 0;
+    const seed = Cart(lines: [
+      CartLine(kind: CartItemKind.product, refId: 'p1', name: 'AC Split 1 PK', unit: 'unit', unitPrice: 0, qty: 1),
+    ]);
+    await tester.pumpWidget(_host(
+      seed: seed,
+      caller: (payload) async {
+        calls++;
+        return CheckoutResult.ok(invoiceId: 'inv1', invoiceNumber: 'INV-X');
+      },
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('name')), 'Pak Joko');
+    await tester.enterText(find.byKey(const Key('phone')), '0812345');
+    await tester.tap(find.byKey(const Key('submit')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(phoneErrorMessage), findsOneWidget);
+    expect(calls, 0);
+
+    await tester.enterText(find.byKey(const Key('phone')), '+62 0812-3456-7890');
+    await tester.tap(find.byKey(const Key('submit')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(phoneErrorMessage), findsNothing);
+    expect(calls, 1);
+  });
+
   testWidgets(
       'submit valid mengirim payload dengan HP ternormalisasi & installations benar, lalu navigasi ke detail',
       (tester) async {
@@ -141,6 +168,7 @@ void main() {
           unit: 'unit',
           unitPrice: 3500000,
           qty: 2,
+          catalogPriced: true,
           withInstallation: true,
           roomLocation: 'Ruang tamu',
           technicianIds: ['t1'],
@@ -160,7 +188,7 @@ void main() {
       seed: seed,
       caller: (payload) async {
         capturedPayload = payload;
-        return (invoiceId: 'inv-123', invoiceNumber: 'INV-20260712-0001');
+        return CheckoutResult.ok(invoiceId: 'inv-123', invoiceNumber: 'INV-20260712-0001');
       },
     ));
     await tester.pumpAndSettle();
@@ -183,7 +211,7 @@ void main() {
     expect(installations, hasLength(2));
     for (final inst in installations) {
       expect(inst, {
-        'itemIndex': 0,
+        'itemIndexes': [0],
         'roomLocation': 'Ruang tamu',
         'technicianIds': ['t1'],
       });
@@ -193,7 +221,7 @@ void main() {
   });
 
   testWidgets(
-      'pilih member mengisi data pelanggan, mengunci nama/HP, dan payload memakai nomor member',
+      'pilih member mengisi data pelanggan, mengunci nama/HP, dan payload memakai memberId',
       (tester) async {
     _useTallViewport(tester);
     Map<String, dynamic>? capturedPayload;
@@ -240,7 +268,7 @@ void main() {
       ),
       caller: (payload) async {
         capturedPayload = payload;
-        return (invoiceId: 'inv-9', invoiceNumber: 'INV-9');
+        return CheckoutResult.ok(invoiceId: 'inv-9', invoiceNumber: 'INV-9');
       },
       memberRepo: memberRepo,
     ));
@@ -272,6 +300,7 @@ void main() {
       'name': 'Siti Aminah',
       'phone': '+6281200001111',
       'address': 'Jl. Melati 7',
+      'memberId': 'm1',
     });
   });
 
@@ -294,7 +323,7 @@ void main() {
 
     await tester.pumpWidget(_host(
       seed: const Cart(),
-      caller: (payload) async => (invoiceId: 'x', invoiceNumber: 'X'),
+      caller: (payload) async => CheckoutResult.ok(invoiceId: 'x', invoiceNumber: 'X'),
       memberRepo: memberRepo,
     ));
     await tester.pumpAndSettle();
@@ -314,99 +343,102 @@ void main() {
     expect(_fieldOf(tester, 'phone').readOnly, isFalse);
   });
 
-  testWidgets(
-      'baris jasa: unit member muncul setelah member dipilih, terpilih sebanyak qty & terkirim sebagai serviceUnits',
+  testWidgets('server minta konfirmasi (di bawah modal): dialog tampil, keranjang tetap, kirim ulang dengan confirmOverride',
       (tester) async {
     _useTallViewport(tester);
-    Map<String, dynamic>? capturedPayload;
-    final memberRepo = _memberRepo();
-    final unitRepo = _unitRepo();
-    addTearDown(memberRepo.dispose);
-    addTearDown(unitRepo.dispose);
-
+    final sent = <Map<String, dynamic>>[];
     await tester.pumpWidget(_host(
-      seed: const Cart(lines: [_cuciLine]),
+      seed: const Cart(customerName: 'Ani', lines: [
+        CartLine(kind: CartItemKind.product, refId: 'p1', name: 'AC Split 1 PK', unit: 'unit', unitPrice: 1000000, qty: 1),
+      ]),
       caller: (payload) async {
-        capturedPayload = payload;
-        return (invoiceId: 'inv-7', invoiceNumber: 'INV-7');
+        sent.add(payload);
+        if (payload['confirmOverride'] != true) {
+          return const CheckoutResult.confirm(warnings: [
+            CheckoutWarning(name: 'AC Split 1 PK', buyPrice: 3000000, sellPrice: 1000000, discount: 0, effectivePrice: 1000000),
+          ], singleUnitWarnings: []);
+        }
+        return const CheckoutResult.ok(invoiceId: 'inv-5', invoiceNumber: 'INV-5');
       },
-      memberRepo: memberRepo,
-      unitRepo: unitRepo,
     ));
     await tester.pumpAndSettle();
-
-    // Sebelum member dipilih, bagian unit belum ada.
-    expect(find.byKey(const Key('service-units-0')), findsNothing);
-
-    await tester.tap(find.byKey(const Key('pick-member')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('member-m1')));
-    await tester.pumpAndSettle();
-
-    expect(find.byKey(const Key('service-units-0')), findsOneWidget);
-    expect(find.text('0/2 unit'), findsOneWidget);
-    // Hanya unit milik member terpilih.
-    expect(find.byKey(const Key('unit-0-u1')), findsOneWidget);
-    expect(find.byKey(const Key('unit-0-u2')), findsOneWidget);
-    expect(find.byKey(const Key('unit-0-u9')), findsNothing);
-
-    // Belum lengkap: submit ditolak, caller tidak terpanggil.
-    await tester.tap(find.byKey(const Key('unit-0-u1')));
-    await tester.pumpAndSettle();
-    expect(find.text('1/2 unit'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('submit')));
-    await tester.pumpAndSettle();
-    expect(capturedPayload, isNull);
-    expect(find.textContaining('Pilih unit AC sesuai qty'), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('unit-0-u2')));
-    await tester.pumpAndSettle();
-    expect(find.text('2/2 unit'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('name')), 'Ani');
 
     await tester.tap(find.byKey(const Key('submit')));
     await tester.pumpAndSettle();
+    expect(find.text('Ada barang dijual di bawah/pas modal'), findsOneWidget);
+    expect(find.text('Rp 2.000.000'), findsOneWidget); // rugi per unit
+    expect(find.text('detail-inv-5'), findsNothing);
 
-    expect(capturedPayload, isNotNull);
-    expect(capturedPayload!['serviceUnits'], [
-      {'itemIndex': 0, 'unitId': 'u1'},
-      {'itemIndex': 0, 'unitId': 'u2'},
-    ]);
+    // Batal: tidak ada transaksi, keranjang tetap.
+    await tester.tap(find.text('Batal'));
+    await tester.pumpAndSettle();
+    expect(sent, hasLength(1));
+    final container = ProviderScope.containerOf(tester.element(find.byType(CheckoutScreen)));
+    expect(container.read(cartProvider).lines, hasLength(1));
+
+    await tester.tap(find.byKey(const Key('submit')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirm-override')));
+    await tester.pumpAndSettle();
+    expect(sent.last['confirmOverride'], isTrue);
+    expect(find.text('detail-inv-5'), findsOneWidget);
   });
 
-  testWidgets('unit ketiga terkunci setelah qty jasa terpenuhi',
-      (tester) async {
+  testWidgets('diskon wajib beralasan (aturan server), alasan ikut terkirim', (tester) async {
     _useTallViewport(tester);
-    final memberRepo = _memberRepo();
-    final unitRepo = _unitRepo();
-    addTearDown(memberRepo.dispose);
-    addTearDown(unitRepo.dispose);
-
+    Map<String, dynamic>? captured;
     await tester.pumpWidget(_host(
-      seed: const Cart(lines: [_cuciLine]),
-      caller: (payload) async => (invoiceId: 'x', invoiceNumber: 'X'),
-      memberRepo: memberRepo,
-      unitRepo: unitRepo,
+      seed: const Cart(lines: [
+        CartLine(kind: CartItemKind.service, refId: 's1', name: 'Cuci AC', unit: 'jasa', unitPrice: 75000, qty: 2),
+      ]),
+      caller: (payload) async {
+        captured = payload;
+        return const CheckoutResult.ok(invoiceId: 'inv1', invoiceNumber: 'INV-X');
+      },
     ));
     await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const Key('pick-member')));
+    await tester.enterText(find.byKey(const Key('name')), 'Ani');
+    await tester.tap(find.byKey(const Key('extras-toggle')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('member-m1')));
-    await tester.pumpAndSettle();
-
-    // qty 1: unit kedua terkunci setelah unit pertama dipilih.
-    ProviderScope.containerOf(tester.element(find.byType(CheckoutScreen)))
-        .read(cartProvider.notifier)
-        .setQty(0, 1);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('unit-0-u1')));
+    await tester.enterText(find.byKey(const Key('discount')), '10000');
     await tester.pumpAndSettle();
 
-    final locked = tester.widget<CheckboxListTile>(
-      find.byKey(const Key('unit-0-u2')),
-    );
-    expect(locked.onChanged, isNull);
-    expect(find.text('1/1 unit'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('submit')));
+    await tester.pumpAndSettle();
+    expect(captured, isNull);
+    expect(find.text('Alasan diskon wajib diisi kalau ada diskon'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('discountReason')), 'Pelanggan lama');
+    await tester.tap(find.byKey(const Key('submit')));
+    await tester.pumpAndSettle();
+    expect(captured!['discount'], 10000);
+    expect(captured!['discountReason'], 'Pelanggan lama');
+  });
+
+  testWidgets('pelanggan baru Installer: Jasa dikeluarkan dari keranjang, priceTier terkirim', (tester) async {
+    _useTallViewport(tester);
+    Map<String, dynamic>? captured;
+    await tester.pumpWidget(_host(
+      seed: const Cart(lines: [
+        CartLine(kind: CartItemKind.service, refId: 's1', name: 'Cuci AC', unit: 'jasa', unitPrice: 75000, qty: 1),
+        CartLine(kind: CartItemKind.product, refId: 'p1', name: 'AC 1PK', unit: 'unit', unitPrice: 0, qty: 1),
+      ]),
+      caller: (payload) async {
+        captured = payload;
+        return const CheckoutResult.ok(invoiceId: 'inv1', invoiceNumber: 'INV-X');
+      },
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tier-installer')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Dikeluarkan (tidak tersedia untuk Installer): Cuci AC'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('name')), 'Pak Teknisi');
+    await tester.tap(find.byKey(const Key('submit')));
+    await tester.pumpAndSettle();
+    expect(captured!['customer'], containsPair('priceTier', 'installer'));
+    expect((captured!['items'] as List).map((i) => (i as Map)['refId']), ['p1']);
   });
 
   testWidgets('checkout: pesanan di atas, biaya opsional terlipat, rincian muncul di bilah bawah saat diisi',
@@ -417,7 +449,7 @@ void main() {
         CartLine(kind: CartItemKind.product, refId: 'p1', name: 'AC Split 1 PK', unit: 'unit', unitPrice: 3000000, qty: 1, withInstallation: true),
         CartLine(kind: CartItemKind.service, refId: 's1', name: 'Cuci AC', unit: 'jasa', unitPrice: 75000, qty: 2),
       ]),
-      caller: (payload) async => (invoiceId: 'inv1', invoiceNumber: 'INV-X'),
+      caller: (payload) async => CheckoutResult.ok(invoiceId: 'inv1', invoiceNumber: 'INV-X'),
     ));
     await tester.pumpAndSettle();
 
@@ -443,67 +475,6 @@ void main() {
     expect(find.textContaining('Ongkos Rp 25.000'), findsOneWidget);
   });
 }
-
-/// Member + dua unit AC miliknya, dipakai test pemilihan unit jasa.
-const _member = Member(
-  id: 'm1',
-  name: 'Siti Aminah',
-  phone: '+6281200001111',
-  address: 'Jl. Melati 7',
-  customerType: 'rumah',
-  totalAcUnits: 2,
-);
-
-const _cuciLine = CartLine(
-  kind: CartItemKind.service,
-  refId: 's1',
-  name: 'Cuci AC 1 PK',
-  unit: 'jasa',
-  unitPrice: 65000,
-  qty: 2,
-);
-
-FakeAcUnitRepository _unitRepo() => FakeAcUnitRepository(seed: [
-      const MapEntry(
-        'u1',
-        AcUnit(
-          memberId: 'm1',
-          brand: 'Daikin',
-          model: 'FTV25',
-          pk: 1,
-          roomLocation: 'Kamar 1',
-          barcodeValue: 'ACUNIT-1',
-          status: AcUnitStatus.aktif,
-        ),
-      ),
-      const MapEntry(
-        'u2',
-        AcUnit(
-          memberId: 'm1',
-          brand: 'Daikin',
-          model: 'FTV35',
-          pk: 1.5,
-          roomLocation: 'Kamar 2',
-          barcodeValue: 'ACUNIT-2',
-          status: AcUnitStatus.aktif,
-        ),
-      ),
-      // Unit member lain: tidak boleh muncul di daftar.
-      const MapEntry(
-        'u9',
-        AcUnit(
-          memberId: 'm2',
-          brand: 'LG',
-          model: 'Dualcool',
-          pk: 1,
-          roomLocation: 'Ruang Tamu',
-          status: AcUnitStatus.aktif,
-        ),
-      ),
-    ]);
-
-FakeCrudRepository<Member> _memberRepo() =>
-    FakeCrudRepository<Member>(seed: const [MapEntry('m1', _member)]);
 
 /// TextField di dalam TextFormField ber-[key] — untuk memeriksa isi controller
 /// dan status `readOnly`.

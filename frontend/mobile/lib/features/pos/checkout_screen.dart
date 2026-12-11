@@ -4,13 +4,12 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../data/models/member.dart';
-import '../members/member_providers.dart';
 import 'cart_state.dart';
 import 'member_picker_sheet.dart';
 import 'pos_providers.dart';
-import '../jobs/technician_multi_picker.dart';
 import '../../core/utils/address_check.dart';
 import '../../core/utils/error_message.dart';
+import '../../core/utils/phone.dart';
 import '../../core/widgets/form_field.dart';
 import '../../core/widgets/form_scaffold.dart';
 import '../../core/widgets/app_card.dart';
@@ -23,8 +22,11 @@ import '../../core/theme/app_motion.dart';
 ///
 /// Pelanggan bisa dipilih dari master member (`MemberPickerSheet`) atau
 /// diketik manual untuk pelanggan baru. Saat member dipilih, nama & nomor HP
-/// dikunci: server mencocokkan member lewat nomor HP ternormalisasi, jadi
-/// satu digit yang salah akan membuat member kembar.
+/// dikunci dan checkout dikirim dengan `memberId` (sama dengan kasir web).
+///
+/// Cara kerja checkout SAMA dengan kasir web: tipe pembeli (pelanggan baru memilih Ritel/Installer/Reseller; member
+/// memakai tipenya), alasan diskon wajib bila ada diskon, dan balasan `confirm_required` ("jual di bawah/pas modal" atau
+/// "unit satuan dari paket") ditampilkan sebagai dialog sebelum transaksi benar-benar dibuat.
 class CheckoutScreen extends ConsumerStatefulWidget {
   const CheckoutScreen({super.key});
 
@@ -38,6 +40,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   late final TextEditingController _phone;
   late final TextEditingController _address;
   late final TextEditingController _discount;
+  late final TextEditingController _discountReason;
   late final TextEditingController _taxPercent;
   late final TextEditingController _transportFee;
   late final TextEditingController _notes;
@@ -61,6 +64,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     _address = TextEditingController(text: cart.customerAddress);
     _discount =
         TextEditingController(text: formatRupiahInput(cart.discount));
+    _discountReason = TextEditingController(text: cart.discountReason);
     _taxPercent = TextEditingController(text: _trimZero(cart.taxPercent));
     _transportFee =
         TextEditingController(text: formatRupiahInput(cart.transportFee));
@@ -78,6 +82,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     _phone.dispose();
     _address.dispose();
     _discount.dispose();
+    _discountReason.dispose();
     _taxPercent.dispose();
     _transportFee.dispose();
     _notes.dispose();
@@ -110,43 +115,104 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       builder: (_) => const MemberPickerSheet(),
     );
     if (picked == null || !mounted) return;
-    ref.read(cartProvider.notifier).selectMember(picked);
+    final dropped = ref.read(cartProvider.notifier).selectMember(picked);
     setState(() {
       _name.text = picked.name;
       _phone.text = picked.phone;
       _address.text = picked.address;
       _originalAddress = picked.address;
     });
+    _tierNotice(dropped);
   }
 
   void _clearMember() {
-    ref.read(cartProvider.notifier).clearMember();
+    final dropped = ref.read(cartProvider.notifier).clearMember();
     setState(() {
       _name.clear();
       _phone.clear();
       _address.clear();
+      _voucherCode.clear();
       _originalAddress = '';
     });
+    _tierNotice(dropped);
   }
 
-  Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
-    final cart = ref.read(cartProvider);
-    // Satu unit = satu job teknisi: qty jasa harus terpetakan penuh ke unit
-    // member. Server juga menolak jumlah unit > qty.
-    if (cart.memberId.isNotEmpty) {
-      final incomplete = incompleteServiceLines(cart);
-      if (incomplete.isNotEmpty) {
-        final names =
-            incomplete.map((i) => cart.lines[i].name).join(', ');
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Pilih unit AC sesuai qty untuk: $names'),
-            backgroundColor: AppColors.danger,
+  void _setNewMemberTier(String tier) {
+    final dropped = ref.read(cartProvider.notifier).setNewMemberTier(tier);
+    setState(() {});
+    _tierNotice(dropped);
+  }
+
+  /// Keranjang disesuaikan ke harga tipe pembeli baru (sama dengan pemberitahuan di web).
+  void _tierNotice(List<String>? dropped) {
+    if (dropped == null || ref.read(cartProvider).lines.isEmpty && dropped.isEmpty) return;
+    final tier = kTierLabels[ref.read(cartProvider).tier];
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(dropped.isEmpty
+          ? 'Keranjang disesuaikan ke harga $tier.'
+          : 'Keranjang disesuaikan ke harga $tier. Dikeluarkan (tidak tersedia untuk $tier): ${dropped.join(', ')}'),
+    ));
+  }
+
+  /// Peringatan dari server sebelum transaksi dibuat. true = kasir memilih meneruskan.
+  Future<bool> _confirmWarnings(CheckoutResult r) async {
+    final singleOnly = r.warnings.isEmpty && r.singleUnitWarnings.isNotEmpty;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(singleOnly ? 'Penjualan 1 unit dari paket AC' : 'Ada barang dijual di bawah/pas modal'),
+        content: SingleChildScrollView(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+            const Text('Transaksi belum tersimpan. Cek lagi baris di bawah ini sebelum lanjut.',
+                style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
+            for (final w in r.singleUnitWarnings)
+              _WarningBox(warn: true, children: [
+                Text('Modal total 1 paket ${w.packageName} (Indoor + Outdoor): '
+                    '${w.packageBuyPrice == null ? 'Belum diisi' : formatRupiah(w.packageBuyPrice!)}'),
+                Text('Anda menjual ${w.qty > 1 ? '${w.qty} unit' : '1 unit'} '
+                    '${w.unitRole == 'indoor' ? 'Indoor' : 'Outdoor'} (${w.name}) seharga '
+                    '${formatRupiah(w.sellPrice)}${w.qty > 1 ? ' per unit' : ''}.'),
+              ]),
+            for (final w in r.warnings)
+              _WarningBox(children: [
+                Text(w.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                _kv('Harga Modal', formatRupiah(w.buyPrice)),
+                _kv('Harga Jual', formatRupiah(w.sellPrice)),
+                if (w.discount > 0) _kv('Diskon', formatRupiah(w.discount)),
+                _kv('Harga Efektif', formatRupiah(w.effectivePrice)),
+                _kv('Rugi per Unit', formatRupiah(w.buyPrice - w.effectivePrice), danger: true),
+              ]),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          FilledButton(
+            key: const Key('confirm-override'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(singleOnly ? 'Teruskan' : 'Tetap Proses Transaksi'),
           ),
-        );
-        return;
-      }
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  static Widget _kv(String k, String v, {bool danger = false}) => Padding(
+        padding: const EdgeInsets.only(top: 2),
+        child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Text(k, style: TextStyle(color: danger ? AppColors.danger : AppColors.textMuted)),
+          Text(v,
+              style: TextStyle(
+                  fontWeight: danger ? FontWeight.w700 : FontWeight.w600,
+                  color: danger ? AppColors.danger : AppColors.textInk)),
+        ]),
+      );
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) {
+      // Alasan diskon ada di bagian yang bisa terlipat: buka supaya pesannya terlihat.
+      if (!_showExtras) setState(() => _showExtras = true);
+      return;
     }
     setState(() => _busy = true);
     final notifier = ref.read(cartProvider.notifier);
@@ -157,21 +223,39 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       address: _address.text.trim() == _originalAddress.trim() ? _address.text.trim() : fixAddress(_address.text),
     );
     notifier.setDiscount(parseRupiahInput(_discount.text));
+    notifier.setDiscountReason(_discountReason.text.trim());
     notifier.setTaxPercent(double.tryParse(_taxPercent.text.trim()) ?? 0);
     notifier.setTransportFee(parseRupiahInput(_transportFee.text));
     notifier.setVoucherCode(_voucherCode.text.trim());
     notifier.setNotes(_notes.text.trim());
 
-    final payload = buildCheckoutPayload(ref.read(cartProvider));
     final caller = ref.read(checkoutCallerProvider);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final result = await caller(payload);
+      var result = await caller(buildCheckoutPayload(ref.read(cartProvider)));
+      if (result.confirmRequired) {
+        // HTTP 200, BUKAN sukses: belum ada transaksi. Keranjang dibiarkan supaya kasir bisa meneruskan atau mengubah.
+        if (!mounted) return;
+        setState(() => _busy = false);
+        final go = await _confirmWarnings(result);
+        if (!go || !mounted) return;
+        setState(() => _busy = true);
+        result = await caller(buildCheckoutPayload(ref.read(cartProvider), confirmOverride: true));
+        if (result.confirmRequired) throw StateError('Server masih meminta konfirmasi. Coba lagi.');
+      }
+      // Unit AC baru DIJATAH di checkout; stok resmi berkurang setelah gudang men-scan QR unitnya (Keluar Gudang).
+      final hasUnit = ref.read(cartProvider).lines.any((l) => l.kind == CartItemKind.product);
       // Keranjang HANYA dikosongkan setelah checkout benar-benar sukses.
       notifier.clear();
       if (!mounted) return;
       messenger.showSnackBar(
-        SnackBar(content: Text('Transaksi dibuat: ${result.invoiceNumber}')),
+        SnackBar(
+          duration: Duration(seconds: hasUnit ? 8 : 4),
+          content: Text(hasUnit
+              ? 'Transaksi dibuat: ${result.invoiceNumber}. Unit AC belum keluar gudang; gudang akan menyiapkan dan '
+                  'scan QR unitnya.'
+              : 'Transaksi dibuat: ${result.invoiceNumber}'),
+        ),
       );
       context.go('/transactions/${result.invoiceId}');
     } catch (e) {
@@ -212,6 +296,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       if (transportFee > 0) 'Ongkos ${formatRupiah(transportFee)}',
     ];
     final hasExtras = discount > 0 || taxPercent > 0 || transportFee > 0;
+    final unpriced = hasUnpricedLine(cart);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Checkout')),
@@ -236,6 +321,12 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 if (transportFee > 0) _summaryRow('Transport', formatRupiah(transportFee)),
                 const Divider(height: 12),
               ],
+              if (unpriced)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 4),
+                  child: Text('Ada barang yang harganya belum diisi (dihitung Rp 0).',
+                      key: Key('unpriced-note'), style: TextStyle(fontSize: 12, color: AppColors.amberInk)),
+                ),
               _summaryRow(
                 'Total • ${cart.lines.length} barang',
                 formatRupiah(totals.grandTotal),
@@ -303,6 +394,12 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                         validator: _requiredValidator,
                       ),
                       const SizedBox(height: kFieldGap),
+                      _TierField(
+                        memberSelected: memberSelected,
+                        tier: cart.tier,
+                        onChanged: _busy ? null : _setNewMemberTier,
+                      ),
+                      const SizedBox(height: kFieldGap),
                       AppTextField(
                         key: const Key('phone'),
                         label: 'Nomor HP',
@@ -312,6 +409,9 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                         controller: _phone,
                         enabled: !_busy,
                         readOnly: memberSelected,
+                        // Batas nomor standar Indonesia seperti kasir web; dilewati bila member dipilih (server memakai
+                        // nomor member di database). Kosong tetap boleh.
+                        validator: (v) => memberSelected ? null : phoneError(v),
                         helper: memberSelected
                             ? 'Nomor member — tidak bisa diubah di sini'
                             : 'Boleh dikosongkan. Tanpa nomor, pelanggan dicatat sebagai member baru.',
@@ -330,13 +430,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                       ),
                     ],
                   ),
-                  if (memberSelected && cart.lines.any(_isService)) ...[
-                    const SizedBox(height: AppSpacing.grid),
-                    AppFormCard(
-                      title: 'Unit AC yang Dikerjakan',
-                      children: [_ServiceUnitsSection(memberId: cart.memberId)],
-                    ),
-                  ],
                   const SizedBox(height: AppSpacing.grid),
                   if (!_showExtras)
                     _ExtrasToggle(
@@ -365,6 +458,20 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                               cartDiscountError(previewCart),
                           onChanged: (_) => setState(() {}),
                         ),
+                        if (discount > 0) ...[
+                          const SizedBox(height: kFieldGap),
+                          AppTextField(
+                            key: const Key('discountReason'),
+                            label: 'Alasan Diskon',
+                            required: true,
+                            hint: 'Mis. pelanggan langganan',
+                            controller: _discountReason,
+                            enabled: !_busy,
+                            validator: (v) => discount > 0 && (v == null || v.trim().isEmpty)
+                                ? 'Alasan diskon wajib diisi kalau ada diskon'
+                                : null,
+                          ),
+                        ],
                         const SizedBox(height: kFieldGap),
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -451,145 +558,71 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   }
 }
 
-bool _isService(CartLine line) => line.kind == CartItemKind.service;
-
-/// Daftar unit AC milik member untuk tiap baris jasa: kasir menandai unit mana
-/// yang dikerjakan, sebanyak qty baris (satu unit = satu job teknisi yang
-/// lahir dari checkout lewat `serviceUnits`).
-class _ServiceUnitsSection extends ConsumerWidget {
-  const _ServiceUnitsSection({required this.memberId});
-
-  final String memberId;
+/// Kotak peringatan di dialog konfirmasi checkout.
+class _WarningBox extends StatelessWidget {
+  const _WarningBox({required this.children, this.warn = false});
+  final List<Widget> children;
+  final bool warn;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final units = ref.watch(memberUnitsProvider(memberId));
-    final cart = ref.watch(cartProvider);
-    final notifier = ref.read(cartProvider.notifier);
-
-    return units.when(
-      loading: () => const Padding(
-        padding: EdgeInsets.symmetric(vertical: 12),
-        child: LinearProgressIndicator(),
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: warn ? AppColors.amberSurface : Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: warn ? AppColors.amber : AppColors.hairline),
       ),
-      error: (e, _) => Text('Gagal memuat unit AC: ${errorMessage(e)}',
-          style: const TextStyle(color: AppColors.danger)),
-      data: (list) {
-        if (list.isEmpty) {
-          return const Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: EdgeInsets.all(12),
-              child: Text(
-                'Member ini belum punya unit AC terdaftar. Tambahkan unit '
-                'lewat menu Member dulu, atau lanjutkan tanpa job teknisi.',
-                style: TextStyle(color: AppColors.slate500, fontSize: 13),
-              ),
-            ),
-          );
-        }
-        final children = <Widget>[];
-        for (var i = 0; i < cart.lines.length; i++) {
-          final line = cart.lines[i];
-          if (!_isService(line)) continue;
-          final target = line.qty.round();
-          final picked = line.unitIds.length;
-          children.add(
-            Card(
-              key: Key('service-units-$i'),
-              margin: const EdgeInsets.only(bottom: 10),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            line.name,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.slate900,
-                            ),
-                          ),
-                        ),
-                        Text(
-                          '$picked/$target unit',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: picked == target
-                                ? AppColors.teal700
-                                : AppColors.danger,
-                          ),
-                        ),
-                      ],
-                    ),
-                    for (final u in list)
-                      CheckboxListTile(
-                        key: Key('unit-$i-${u.id}'),
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        controlAffinity: ListTileControlAffinity.leading,
-                        value: line.unitIds.contains(u.id),
-                        // Kunci sisanya begitu qty terpenuhi.
-                        onChanged: (!line.unitIds.contains(u.id) &&
-                                picked >= target)
-                            ? null
-                            : (_) => notifier.toggleServiceUnit(i, u.id),
-                        title: Text(
-                          '${u.brand} ${u.model}'.trim(),
-                          style: const TextStyle(fontSize: 14),
-                        ),
-                        subtitle: Text(
-                          [
-                            if (u.roomLocation.trim().isNotEmpty)
-                              u.roomLocation.trim(),
-                            if (u.barcodeValue.trim().isNotEmpty)
-                              u.barcodeValue.trim(),
-                            u.status.label,
-                          ].join(' • '),
-                          style: const TextStyle(
-                              fontSize: 12, color: AppColors.slate500),
-                        ),
-                      ),
-                    _ServiceTechnicianDropdown(index: i, line: line),
-                    const SizedBox(height: 8),
-                  ],
-                ),
-              ),
-            ),
-          );
-        }
-        return Column(children: children);
-      },
+      child: DefaultTextStyle.merge(
+        style: const TextStyle(fontSize: 13, height: 1.4, color: AppColors.textBody),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+      ),
     );
   }
 }
 
-/// Teknisi untuk seluruh unit pada satu baris jasa (opsional — tanpa teknisi,
-/// job lahir berstatus menunggu penugasan).
-class _ServiceTechnicianDropdown extends ConsumerWidget {
-  const _ServiceTechnicianDropdown({required this.index, required this.line});
-
-  final int index;
-  final CartLine line;
+/// Tipe pembeli. Pelanggan baru: kasir memilih (bawaan Ritel). Member: mengikuti datanya (hanya ditampilkan bila bukan
+/// Ritel). Installer/Reseller memakai harganya sendiri dan hanya membeli AC + Sparepart.
+class _TierField extends StatelessWidget {
+  const _TierField({required this.memberSelected, required this.tier, required this.onChanged});
+  final bool memberSelected;
+  final String tier;
+  final ValueChanged<String>? onChanged;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return Column(
-      key: Key('service-technician-$index'),
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text('Teknisi (opsional, boleh lebih dari satu)'),
-        TechnicianMultiPicker(
-          value: line.technicianIds,
-          onChanged: (ids) =>
-              ref.read(cartProvider.notifier).setServiceTechnicians(index, ids),
-        ),
-      ],
-    );
+  Widget build(BuildContext context) {
+    final label = kTierLabels[tier] ?? tier;
+    if (memberSelected) {
+      if (tier == 'retail') return const SizedBox.shrink();
+      return Container(
+        key: const Key('member-tier-note'),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: BoxDecoration(color: AppColors.mist, borderRadius: BorderRadius.circular(AppRadius.md)),
+        child: Text('Member $label: memakai harga $label, hanya bisa membeli AC dan Sparepart.',
+            style: const TextStyle(fontSize: 12.5, color: AppColors.tealDeep)),
+      );
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Tipe Pelanggan Baru', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+      const SizedBox(height: 6),
+      Wrap(spacing: 8, children: [
+        for (final t in kPriceTiers)
+          ChoiceChip(
+            key: Key('tier-$t'),
+            label: Text(kTierLabels[t]!),
+            selected: tier == t,
+            onSelected: onChanged == null ? null : (_) => onChanged!(t),
+          ),
+      ]),
+      const SizedBox(height: 4),
+      Text(
+        tier == 'retail'
+            ? 'Biarkan Ritel untuk pembeli biasa.'
+            : 'Harga $label, hanya AC dan Sparepart. Kalau nomor HP ternyata sudah terdaftar, tipe mengikuti data member itu.',
+        style: const TextStyle(fontSize: 12, color: AppColors.slate500),
+      ),
+    ]);
   }
 }
 
@@ -718,13 +751,15 @@ class _OrderSummary extends StatelessWidget {
                   child: Text.rich(TextSpan(children: [
                     TextSpan(text: l.name, style: const TextStyle(fontSize: 13.5, color: AppColors.textBody)),
                     TextSpan(
-                      text: '  × ${_qty(l.qty)}${l.kind == CartItemKind.product && l.withInstallation ? ' • dipasang' : ''}',
+                      text: '  × ${_qty(l.qty)}${l.isSplitOutdoor ? ' • Outdoor Split' : ''}'
+                          '${l.kind == CartItemKind.product && l.withInstallation && !l.isSplitOutdoor ? ' • dipasang' : ''}'
+                          '${l.packageTotal > 0 ? ' • paket ${formatRupiah(l.packageTotal)}' : ''}',
                       style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
                     ),
                   ])),
                 ),
                 const SizedBox(width: 10),
-                Text(formatRupiah(l.lineTotal),
+                Text(formatRupiah(l.lineTotal + l.packageTotal),
                     style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.textInk)),
               ]),
             ),
