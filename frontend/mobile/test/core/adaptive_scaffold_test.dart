@@ -48,6 +48,26 @@ void main() {
     });
   });
 
+  group('scan gudang dinonaktifkan (Pengaturan Sistem web)', () {
+    test('menu Keluar Gudang hilang untuk admin dan gudang, menu lain tetap', () {
+      for (final role in [UserRole.admin, UserRole.gudang]) {
+        final on = destinationsForRole(role).map((d) => d.route).toList();
+        final off = destinationsForRole(role, keluarGudang: false).map((d) => d.route).toList();
+        expect(on, contains('/keluar-gudang'));
+        expect(off, isNot(contains('/keluar-gudang')));
+        expect(off, on.where((r) => r != '/keluar-gudang').toList());
+      }
+    });
+
+    test('grup Stok & Gudang admin tinggal Stok dan Koreksi Unit', () {
+      final sections = menuSectionsFor(UserRole.admin, keluarGudang: false);
+      final routes = [for (final s in sections) for (final d in s.items) d.route];
+      expect(routes, isNot(contains('/keluar-gudang')));
+      expect(sections.firstWhere((s) => s.label == 'Stok & Gudang').items.map((d) => d.route),
+          ['/stok', '/koreksi-unit']);
+    });
+  });
+
   group('destinationsForRole', () {
     test(
         'admin melihat 23 destinasi termasuk Pengajuan, Pengingat, Voucher, Undian, '

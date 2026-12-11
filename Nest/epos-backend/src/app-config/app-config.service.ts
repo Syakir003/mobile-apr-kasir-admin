@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { autoFulfillReservedUnits, GUDANG_SCAN_KEY } from './gudang-scan';
 
 /** Key standar yang dipakai aplikasi — kalau row-nya belum pernah diisi
  * admin di DB, `getAll()` fallback ke nilai default di sini (bukan error/
@@ -9,6 +10,8 @@ const DEFAULT_CONFIG: Record<string, string> = {
   invoice_footer_note: '',
   printer_name: '',
   invoice_number_format: 'INV-{YYYYMMDD}-{SEQ}',
+  // Saklar Scan Gudang, lihat gudang-scan.ts. 'true' | 'false'.
+  [GUDANG_SCAN_KEY]: 'true',
 };
 
 @Injectable()
@@ -33,16 +36,49 @@ export class AppConfigService {
    * (cuma key yang match DEFAULT_CONFIG yang di-override), silent data
    * pollution tanpa error/warning sama sekali.
    */
-  async upsert(key: string, value: string) {
+  async upsert(key: string, value: string, actorId: string) {
     if (!(key in DEFAULT_CONFIG)) {
       throw new BadRequestException(
         `Key config tidak dikenal: "${key}". Key yang valid: ${Object.keys(DEFAULT_CONFIG).join(', ')}`,
       );
     }
+    if (key === GUDANG_SCAN_KEY) return this.setGudangScan(value, actorId);
     return this.prisma.appConfig.upsert({
       where: { key },
       update: { value },
       create: { key, value },
+    });
+  }
+
+  /**
+   * Mematikan scan gudang sekaligus menyelesaikan antrean yang tersisa:
+   * semua unit yang masih 'reserved' untuk sebuah invoice langsung 'keluar'
+   * (keputusan Dennis 2026-12-11), supaya tidak ada unit yang tertahan tanpa
+   * menu untuk mengeluarkannya. Satu transaksi dengan perubahan saklarnya.
+   */
+  private async setGudangScan(value: string, actorId: string) {
+    if (value !== 'true' && value !== 'false') {
+      throw new BadRequestException(`Nilai ${GUDANG_SCAN_KEY} harus 'true' atau 'false'`);
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const row = await tx.appConfig.upsert({
+        where: { key: GUDANG_SCAN_KEY },
+        update: { value },
+        create: { key: GUDANG_SCAN_KEY, value },
+      });
+      const autoFulfilledUnits =
+        value === 'false'
+          ? await autoFulfillReservedUnits(tx, { actorId, reason: 'scan_dinonaktifkan' })
+          : 0;
+      await tx.auditLog.create({
+        data: {
+          actorUid: actorId,
+          action: 'app_config.update',
+          target: GUDANG_SCAN_KEY,
+          detail: { value, autoFulfilledUnits },
+        },
+      });
+      return { ...row, autoFulfilledUnits };
     });
   }
 }

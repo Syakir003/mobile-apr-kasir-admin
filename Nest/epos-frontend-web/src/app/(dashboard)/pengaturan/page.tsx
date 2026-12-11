@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -24,6 +25,8 @@ import {
 } from '@/components/ui/form';
 import { ResetScopeDialog } from '@/components/pengaturan/reset-scope-dialog';
 import { ErrorBlock, LoadingBlock } from '@/components/query-state';
+import { GUDANG_SCAN_KEY, gudangScanOn } from '@/lib/gudang-scan';
+import { cn } from '@/lib/utils';
 
 // Kartu "Umum" (Pajak Default, Format Nomor Invoice, Nama Printer Struk, Catatan Footer Invoice) DINONAKTIFKAN:
 // keempat key app_config itu memang tersimpan di database, tetapi belum dibaca kode mana pun (POS web mulai dari pajak
@@ -102,6 +105,7 @@ interface AppConfig {
   invoice_footer_note: string;
   printer_name: string;
   invoice_number_format: string;
+  gudang_scan_enabled?: string;
 }
 
 const settingsSchema = z.object({
@@ -145,7 +149,30 @@ export default function PengaturanPage() {
   const configQuery = useQuery({
     queryKey: ['app-config'],
     queryFn: () => apiClient.get<AppConfig>('/app-config'),
-    enabled: UMUM_AKTIF, // tidak perlu memanggil /app-config selama kartu Umum disembunyikan
+  });
+
+  // Saklar Scan Gudang. Mematikannya juga menyelesaikan antrean Keluar Gudang
+  // yang tersisa (backend), jadi menu & dashboard perlu dimuat ulang.
+  const router = useRouter();
+  const scanOn = gudangScanOn(configQuery.data as Record<string, string> | undefined);
+  const scanMutation = useMutation({
+    mutationFn: (on: boolean) =>
+      apiClient.put<{ autoFulfilledUnits?: number }>(`/app-config/${GUDANG_SCAN_KEY}`, {
+        value: on ? 'true' : 'false',
+      }),
+    onSuccess: (res, on) => {
+      const done = res?.autoFulfilledUnits ?? 0;
+      toast.success(on ? 'Scan gudang diaktifkan.' : 'Scan gudang dinonaktifkan.', {
+        description:
+          !on && done > 0 ? `${done} unit yang masih menunggu scan langsung dikeluarkan.` : undefined,
+      });
+      void queryClient.invalidateQueries({ queryKey: ['app-config'] });
+      void queryClient.invalidateQueries({ queryKey: ['kasir-scan'] });
+      router.refresh();
+    },
+    onError: (err) => {
+      toast.error(err instanceof ApiError ? err.message : 'Gagal mengubah pengaturan.');
+    },
   });
 
   const form = useForm<SettingsValues>({
@@ -197,13 +224,62 @@ export default function PengaturanPage() {
         <p className="mt-1 text-sm text-muted-foreground">
           {UMUM_AKTIF
             ? 'Konfigurasi umum yang dipakai di seluruh aplikasi (POS, invoice, struk).'
-            : 'Pemeliharaan data sistem (khusus admin).'}
+            : 'Pengaturan penjualan dan pemeliharaan data sistem (khusus admin).'}
         </p>
       </div>
 
       {configQuery.isLoading && <LoadingBlock label="Memuat data" />}
       {configQuery.isError && (
         <ErrorBlock title="Gagal memuat pengaturan" detail="Periksa koneksi internet, lalu muat ulang halaman." />
+      )}
+
+      {configQuery.data && (
+        <Card panel>
+          <CardHeader>
+            <CardTitle className="text-base">Penjualan</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex items-start justify-between gap-4">
+              <div className="grid gap-1">
+                <p id="gudang-scan-label" className="text-sm font-medium">
+                  Scan gudang saat penjualan
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  {scanOn
+                    ? 'Aktif: setelah kasir checkout, gudang scan QR unit AC di Keluar Gudang. Stok baru berkurang setelah discan.'
+                    : 'Nonaktif: stok unit AC langsung berkurang saat kasir checkout. Menu Keluar Gudang disembunyikan dan gudang tidak dikabari.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={scanOn}
+                aria-labelledby="gudang-scan-label"
+                disabled={scanMutation.isPending}
+                onClick={() => scanMutation.mutate(!scanOn)}
+                className={cn(
+                  'relative mt-0.5 inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors',
+                  'focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none',
+                  'disabled:cursor-not-allowed disabled:opacity-60',
+                  scanOn ? 'bg-primary' : 'bg-input',
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'inline-block size-5 rounded-full bg-white shadow transition-transform',
+                    scanOn ? 'translate-x-5' : 'translate-x-0.5',
+                  )}
+                />
+              </button>
+            </div>
+            {scanOn && (
+              <p className="mt-3 text-xs text-muted-foreground">
+                Saat dinonaktifkan, unit yang masih menunggu scan langsung dikeluarkan.
+              </p>
+            )}
+          </CardContent>
+        </Card>
       )}
 
       {UMUM_AKTIF && configQuery.data && (

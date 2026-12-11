@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/config/gudang_scan.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/member.dart';
 import 'cart_state.dart';
@@ -244,7 +245,9 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         if (result.confirmRequired) throw StateError('Server masih meminta konfirmasi. Coba lagi.');
       }
       // Unit AC baru DIJATAH di checkout; stok resmi berkurang setelah gudang men-scan QR unitnya (Keluar Gudang).
-      final hasUnit = ref.read(cartProvider).lines.any((l) => l.kind == CartItemKind.product);
+      // Scan gudang dimatikan admin = unit langsung keluar, pesan tambahan tidak perlu.
+      final hasUnit = ref.read(cartProvider).lines.any((l) => l.kind == CartItemKind.product) &&
+          (ref.read(gudangScanEnabledProvider).valueOrNull ?? true);
       // Keranjang HANYA dikosongkan setelah checkout benar-benar sukses.
       notifier.clear();
       if (!mounted) return;
@@ -272,6 +275,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Dimuat sejak layar dibuka supaya pesan sukses checkout sudah tahu status scan gudang.
+    ref.watch(gudangScanEnabledProvider);
     final cart = ref.watch(cartProvider);
     final discount = _discount.text.trim().isEmpty
         ? cart.discount

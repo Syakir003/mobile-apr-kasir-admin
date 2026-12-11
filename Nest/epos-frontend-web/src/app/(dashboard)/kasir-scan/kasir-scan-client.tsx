@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { AlertTriangle, ArrowLeft, CheckCircle2 } from 'lucide-react';
 
 import { apiClient, ApiError } from '@/lib/api-client';
+import { gudangScanOn } from '@/lib/gudang-scan';
 import { formatDate } from '@/lib/format';
 import { BarcodeScanner } from '@/components/barcode-scanner';
 import { Button } from '@/components/ui/button';
@@ -71,6 +72,14 @@ export function KasirScanClient() {
   const [manualPassword, setManualPassword] = React.useState('');
   const [manualError, setManualError] = React.useState<string | null>(null);
   const queryClient = useQueryClient();
+
+  // Scan gudang bisa dimatikan admin (Pengaturan Sistem); menu ini lalu disembunyikan,
+  // tetapi halaman tetap bisa dibuka lewat tautan lama/notifikasi.
+  const configQuery = useQuery({
+    queryKey: ['app-config'],
+    queryFn: () => apiClient.get<Record<string, string>>('/app-config'),
+  });
+  const scanOff = configQuery.data !== undefined && !gudangScanOn(configQuery.data);
 
   const pendingQuery = useQuery({
     queryKey: ['kasir-scan', 'pending'],
@@ -150,6 +159,13 @@ export function KasirScanClient() {
             Konfirmasi unit AC yang benar-benar keluar dari gudang untuk invoice yang sudah checkout.
           </p>
         </div>
+
+        {scanOff && (
+          <p className="rounded-lg border bg-muted/50 p-3 text-sm">
+            Scan gudang sedang dinonaktifkan di Pengaturan Sistem. Unit AC langsung keluar saat kasir checkout,
+            jadi tidak ada yang perlu discan di sini.
+          </p>
+        )}
 
         <details className="text-sm">
           <summary className="w-fit cursor-pointer rounded-sm text-primary underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring">

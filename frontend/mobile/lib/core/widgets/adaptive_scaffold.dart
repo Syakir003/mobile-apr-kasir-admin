@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../data/models/app_user.dart';
+import '../config/gudang_scan.dart';
 import '../router/app_router.dart';
 import '../theme/app_motion.dart';
 import '../theme/app_theme.dart';
@@ -24,7 +25,14 @@ String barLabel(String label) => switch (label) {
 /// Daftar destinasi navigasi menurut role.
 /// Admin melihat POS + riwayat + seluruh modul master + member + scan; kasir
 /// melihat Dashboard + Transaksi + Riwayat; teknisi mendapat Scan.
-List<Destination> destinationsForRole(UserRole? role) {
+/// Menu untuk [role]. `keluarGudang: false` saat scan gudang dimatikan admin
+/// (Pengaturan Sistem di web): menu Keluar Gudang disembunyikan, sama dengan web.
+List<Destination> destinationsForRole(UserRole? role, {bool keluarGudang = true}) {
+  final all = _allDestinationsForRole(role);
+  return keluarGudang ? all : all.where((d) => d.route != keluarGudangRoute).toList();
+}
+
+List<Destination> _allDestinationsForRole(UserRole? role) {
   const dashboard = (
     icon: Icons.dashboard_outlined,
     label: 'Dashboard',
@@ -170,7 +178,17 @@ typedef MenuSection = ({String? label, IconData? icon, List<Destination> items})
 /// Menu bergrup yang mengikuti sidebar web (nav-config.ts). Web hanya
 /// mengelompokkan admin; role lain tetap datar. Nama menu (di sini dan di
 /// `destinationsForRole`) sama dengan web.
-List<MenuSection> menuSectionsFor(UserRole? role) {
+List<MenuSection> menuSectionsFor(UserRole? role, {bool keluarGudang = true}) {
+  final sections = _allMenuSectionsFor(role);
+  if (keluarGudang) return sections;
+  return [
+    for (final s in sections)
+      if (s.items.any((d) => d.route != keluarGudangRoute))
+        (label: s.label, icon: s.icon, items: s.items.where((d) => d.route != keluarGudangRoute).toList()),
+  ];
+}
+
+List<MenuSection> _allMenuSectionsFor(UserRole? role) {
   final dests = destinationsForRole(role);
   if (role != UserRole.admin) return [(label: null, icon: null, items: dests)];
 
@@ -235,7 +253,10 @@ class AdaptiveScaffold extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(currentUserProvider).value;
     final role = user?.role;
-    final destinations = destinationsForRole(role);
+    // Hanya admin & gudang yang punya menu Keluar Gudang.
+    final keluarGudang =
+        role == UserRole.admin || role == UserRole.gudang ? watchGudangScanOn(ref) : true;
+    final destinations = destinationsForRole(role, keluarGudang: keluarGudang);
 
     // NavigationBar/Rail butuh minimal 2 destinasi. Bila hanya satu (mis. null
     // saat memuat), tampilkan child polos tanpa navigasi.
@@ -263,7 +284,7 @@ class AdaptiveScaffold extends ConsumerWidget {
 
         void onSelected(int index) => onRoute(destinations[index].route);
 
-        final sections = menuSectionsFor(role);
+        final sections = menuSectionsFor(role, keluarGudang: keluarGudang);
         final wide = MediaQuery.sizeOf(context).width >= 800;
         if (wide) {
           return Scaffold(
