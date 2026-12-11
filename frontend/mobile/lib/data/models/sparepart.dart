@@ -20,6 +20,10 @@ class Sparepart {
     this.pendingPrice = false,
     this.priceInstaller,
     this.priceReseller,
+    this.pricePackInstaller,
+    this.pricePackReseller,
+    this.reserved = 0,
+    this.hasPackPrice = false,
   });
 
   final String id;
@@ -47,6 +51,16 @@ class Sparepart {
   final int? priceInstaller;
   final int? priceReseller;
 
+  /// Harga jual UTUH (per [packUnit]) tipe Installer/Reseller; null = belum diisi.
+  final int? pricePackInstaller;
+  final int? pricePackReseller;
+
+  /// Qty yang sudah dipesan teknisi (pengajuan disetujui, belum dipakai). Stok tersedia kasir = [stock] - [reserved].
+  final num reserved;
+
+  /// `sell_price_pack` terisi di server (null = belum diisi). Kasir web memakai ini untuk memecah kartu Utuh/Eceran.
+  final bool hasPackPrice;
+
   factory Sparepart.fromMap(String id, Map<String, dynamic> data) {
     return Sparepart(
       id: id,
@@ -65,6 +79,10 @@ class Sparepart {
       sellPricePack: numFromNest(data['sell_price_pack'])?.toInt() ?? 0,
       priceInstaller: numFromNest(data['price_installer'])?.toInt(),
       priceReseller: numFromNest(data['price_reseller'])?.toInt(),
+      pricePackInstaller: numFromNest(data['price_pack_installer'])?.toInt(),
+      pricePackReseller: numFromNest(data['price_pack_reseller'])?.toInt(),
+      reserved: numFromNest(data['reserved']) ?? 0,
+      hasPackPrice: data['sell_price_pack'] != null,
       // Gudang tidak menerima harga: server mengirim penandanya.
       pendingPrice: data['pending_price'] as bool? ??
           data['active'] == false &&
