@@ -10,6 +10,7 @@ import '../../core/widgets/app_filter_chip.dart';
 import '../../core/widgets/app_skeleton.dart';
 import '../../core/widgets/empty_state.dart';
 import 'product_opname.dart';
+import 'stock_item_picker.dart';
 import 'stock_providers.dart';
 
 // Stock opname (padanan tab Opname di web): hitung fisik, lalu samakan stok. Sparepart per gulungan dioopname per
@@ -185,25 +186,17 @@ class _StockOpnameScreenState extends ConsumerState<StockOpnameScreen> {
               const SizedBox(height: 16),
               const Text('Sparepart', style: TextStyle(fontWeight: FontWeight.w600)),
               const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
+              StockItemPickerField(
                 key: const Key('opname-item'),
-                initialValue: d.spareparts.any((s) => s.id == _itemId) ? _itemId : null,
-                isExpanded: true,
-                decoration: const InputDecoration(hintText: 'Pilih sparepart'),
-                items: [
-                  for (final s in d.spareparts)
-                    DropdownMenuItem(
-                      value: s.id,
-                      child: Text('${s.name}${s.batchTracked ? ' (per gulungan)' : ' · stok ${_n(s.stock)}'}',
-                          maxLines: 1, overflow: TextOverflow.ellipsis),
-                    ),
-                ],
-                onChanged: _busy
-                    ? null
-                    : (v) => setState(() {
-                          _itemId = v;
-                          _batchId = null;
-                        }),
+                items: d.spareparts,
+                selected: item,
+                title: 'Pilih Sparepart',
+                hint: 'Ketuk untuk cari sparepart',
+                enabled: !_busy,
+                onSelected: (s) => setState(() {
+                  _itemId = s.id;
+                  _batchId = null;
+                }),
               ),
               if (d.spareparts.isEmpty)
                 const Padding(

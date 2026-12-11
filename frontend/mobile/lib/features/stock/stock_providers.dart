@@ -24,6 +24,7 @@ class StockRow {
     this.min,
     this.batchTracked = false,
     this.active = true,
+    this.acRole,
   });
 
   final String id;
@@ -39,6 +40,9 @@ class StockRow {
 
   /// false = menunggu harga (mutasi manual /stock/adjust menolaknya; opname boleh).
   final bool active;
+
+  /// Produk AC: 'indoor' | 'outdoor' | null (tanpa pasangan). Dipakai label Stock Opname (lihat `acRoleLabel`).
+  final String? acRole;
 
   bool get low => min == null ? stock <= 3 : stock <= min!;
 
@@ -139,6 +143,7 @@ final stockOverviewProvider =
         kind: 'product',
         name: '${r['name']}',
         stock: _numFromNest(r['stock']),
+        acRole: r['acRole'] as String?,
       ),
   ]..sort((a, b) => a.stock.compareTo(b.stock));
   final spareparts = [

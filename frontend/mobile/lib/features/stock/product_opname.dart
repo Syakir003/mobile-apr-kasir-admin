@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/api/api_client.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/error_message.dart';
+import 'stock_item_picker.dart';
 import 'stock_providers.dart';
 
 // Opname produk AC (padanan web): ketik jumlah unit yang benar. Kalau lebih sedikit dari catatan, server menandai
@@ -178,26 +179,19 @@ class _ProductOpnameFormState extends ConsumerState<ProductOpnameForm> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        DropdownButtonFormField<String>(
+        StockItemPickerField(
           key: const Key('opname-product'),
-          initialValue: item?.id,
-          isExpanded: true,
-          decoration: const InputDecoration(hintText: 'Pilih produk AC'),
-          items: [
-            for (final p in widget.products)
-              DropdownMenuItem(
-                value: p.id,
-                child: Text('${p.name} · stok ${p.stock.toInt()}', maxLines: 1, overflow: TextOverflow.ellipsis),
-              ),
-          ],
-          onChanged: _busy
-              ? null
-              : (v) => setState(() {
-                    _id = v;
-                    _removed = const [];
-                    _qty.clear();
-                    _resetReason();
-                  }),
+          items: widget.products,
+          selected: item,
+          title: 'Pilih Produk AC',
+          hint: 'Ketuk untuk cari produk AC',
+          enabled: !_busy,
+          onSelected: (p) => setState(() {
+            _id = p.id;
+            _removed = const [];
+            _qty.clear();
+            _resetReason();
+          }),
         ),
         if (item != null) ...[
           const SizedBox(height: 16),
