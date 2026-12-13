@@ -1,3 +1,4 @@
+import { autoFulfillReservedUnits, isGudangScanEnabled } from '../app-config/gudang-scan';
 import { toCost } from '../common/cost.util';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Member, Prisma } from '@prisma/client';
@@ -724,6 +725,11 @@ export class PosService {
             where: { id: { in: allReservedUnitIds } },
             data: { reservedForInvoiceId: invoice.id },
           });
+          // Scan gudang dimatikan admin (Pengaturan Sistem): unit yang baru
+          // dijatah langsung keluar, tanpa antrean Keluar Gudang.
+          if (!(await isGudangScanEnabled(tx))) {
+            await autoFulfillReservedUnits(tx, { invoiceId: invoice.id, actorId, reason: 'checkout' });
+          }
         }
 
         for (const [itemIndex, item] of dto.items.entries()) {

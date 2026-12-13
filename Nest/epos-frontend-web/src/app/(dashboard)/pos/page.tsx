@@ -13,6 +13,7 @@ import { apiClient, ApiError } from '@/lib/api-client';
 import { formatRupiah } from '@/lib/format';
 import { optionalNumberField, trimmedOrUndefined } from '@/lib/form-number';
 import { phoneError } from '@/lib/phone';
+import { gudangScanOn } from '@/lib/gudang-scan';
 import { fixAddress } from '@/lib/address-check';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -448,6 +449,11 @@ export default function PosPage() {
   // (kode cocok member yang mana) sepenuhnya di server saat checkout —
   // field ini gak digating oleh ada/tidaknya member yang dipilih.
   const [voucherCode, setVoucherCode] = React.useState('');
+  // Scan gudang nonaktif = unit AC langsung keluar saat checkout (pesan sukses menyesuaikan).
+  const appConfigQuery = useQuery({
+    queryKey: ['app-config'],
+    queryFn: () => apiClient.get<Record<string, string>>('/app-config'),
+  });
   const vouchersQuery = useQuery({
     queryKey: ['vouchers'],
     queryFn: () => apiClient.get<PosVoucher[]>('/vouchers'),
@@ -1010,7 +1016,7 @@ export default function PosPage() {
       }
       // Unit AC baru DIJATAH di checkout; stok resmi berkurang setelah gudang
       // menscan QR unitnya (halaman Keluar Gudang). Kasir perlu tahu ini.
-      const hasUnit = lines.some((l) => l.kind === 'product');
+      const hasUnit = lines.some((l) => l.kind === 'product') && gudangScanOn(appConfigQuery.data);
       toast.success(`Transaksi dibuat: ${result.invoiceNumber}`, {
         description: hasUnit ? 'Unit AC belum keluar gudang. Gudang akan menyiapkan dan scan QR unitnya.' : undefined,
         duration: hasUnit ? 8000 : undefined,

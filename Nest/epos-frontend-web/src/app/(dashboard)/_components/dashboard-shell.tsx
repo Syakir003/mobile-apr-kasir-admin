@@ -162,16 +162,29 @@ function NavLinks({
   );
 }
 
+// Buang menu yang sedang dimatikan lewat Pengaturan Sistem (mis. Keluar Gudang
+// saat scan gudang nonaktif); grup yang jadi kosong ikut hilang.
+function withoutHrefs(items: NavItem[], hidden: string[]): NavItem[] {
+  if (hidden.length === 0) return items;
+  return items.flatMap((item): NavItem[] => {
+    if (!isNavGroup(item)) return hidden.includes(item.href) ? [] : [item];
+    const children = item.children.filter((c) => !hidden.includes(c.href));
+    return children.length > 0 ? [{ ...item, children }] : [];
+  });
+}
+
 export function DashboardShell({
   user,
+  hiddenHrefs = [],
   children,
 }: {
   user: SessionUser;
+  hiddenHrefs?: string[];
   children: React.ReactNode;
 }) {
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const menuButtonRef = React.useRef<HTMLButtonElement>(null);
-  const navItems = NAV_BY_ROLE[user.role];
+  const navItems = withoutHrefs(NAV_BY_ROLE[user.role], hiddenHrefs);
   // Menghitung perpindahan halaman di tab ini: BackLink memakainya untuk tahu apakah riwayat browser aman dipakai.
   useTrackNavigation();
   // <main> adalah kontainer gulir (bukan jendela): posisinya dipulihkan sendiri saat kembali ke halaman sebelumnya.

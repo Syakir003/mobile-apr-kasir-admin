@@ -8,6 +8,8 @@ import { PosService } from './pos.service';
 import { CheckoutDto } from './dto/checkout.dto';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { NotificationsService } from '../notifications/notifications.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { isGudangScanEnabled } from '../app-config/gudang-scan';
 
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('pos')
@@ -16,6 +18,7 @@ export class PosController {
     private readonly posService: PosService,
     private readonly realtime: RealtimeGateway,
     private readonly notifications: NotificationsService,
+    private readonly prisma: PrismaService,
   ) {}
 
   @Roles('admin', 'kasir')
@@ -30,8 +33,9 @@ export class PosController {
       this.realtime.emitToAdmin('transaction.created', result);
       // Gudang: ada unit AC terjual yang perlu disiapkan/diserahkan; admin+gudang:
       // cek sparepart yang stoknya jadi menipis. Fire-and-forget (gak ngeblok kasir).
+      // Scan gudang dimatikan: unit sudah keluar saat checkout, gudang tidak perlu dikabari.
       const unitQty = dto.items.filter((i) => i.kind === 'product').reduce((a, i) => a + i.qty, 0);
-      if (unitQty > 0) {
+      if (unitQty > 0 && (await isGudangScanEnabled(this.prisma))) {
         void this.notifications.notifyRoles(['gudang'], {
           title: 'Penjualan Baru: Siapkan Unit',
           body: `Invoice ${result.invoiceNumber}: ${unitQty} unit AC perlu disiapkan.`,

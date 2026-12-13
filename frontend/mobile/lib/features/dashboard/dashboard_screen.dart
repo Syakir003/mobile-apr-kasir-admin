@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/config/gudang_scan.dart';
 import '../../core/router/app_router.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_theme.dart';
@@ -191,7 +192,9 @@ class _Metrics extends ConsumerWidget {
   /// Angka kerja gudang: unit yang menunggu dikeluarkan + kondisi stok. Error
   /// disembunyikan seperti metrik lain supaya dashboard tetap tampil.
   Widget _gudangMetrics(BuildContext context, WidgetRef ref) {
-    final pending = ref.watch(pendingInvoicesProvider);
+    // Scan gudang dimatikan admin: tidak ada antrean, kartu Menunggu Keluar disembunyikan.
+    final scanOn = watchGudangScanOn(ref);
+    final pending = scanOn ? ref.watch(pendingInvoicesProvider) : const AsyncData(<PendingInvoice>[]);
     final stock = ref.watch(stockOverviewProvider);
     if (!pending.hasValue || !stock.hasValue) {
       return pending.hasError || stock.hasError
@@ -203,7 +206,8 @@ class _Metrics extends ConsumerWidget {
     final c = stockCounts([...stock.value!.products, ...stock.value!.spareparts]);
 
     return _grid([
-      MetricCard(
+      if (scanOn)
+        MetricCard(
         label: 'Menunggu Keluar',
         value: '$units',
         icon: Icons.outbox_outlined,
@@ -217,6 +221,7 @@ class _Metrics extends ConsumerWidget {
         value: '${c.habis}',
         icon: Icons.remove_shopping_cart_outlined,
         sub: 'Produk & sparepart',
+        featured: !scanOn,
         onTap: () => context.go('/stok'),
       ),
       MetricCard(
@@ -274,14 +279,17 @@ class _RecentTransactions extends ConsumerWidget {
 /// Pintasan ke modul lain. Tidak ada di desain desktop — sidebar sudah memuat
 /// semuanya — tapi dipertahankan karena di layar sempit bottom nav cuma
 /// menampilkan 4 destinasi sebelum sisanya masuk menu "Lainnya".
-class _QuickAccess extends StatelessWidget {
+class _QuickAccess extends ConsumerWidget {
   const _QuickAccess({required this.role});
   final UserRole? role;
 
   @override
-  Widget build(BuildContext context) {
-    final shortcuts =
-        destinationsForRole(role).where((d) => d.route != '/').toList();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final keluarGudang =
+        role == UserRole.admin || role == UserRole.gudang ? watchGudangScanOn(ref) : true;
+    final shortcuts = destinationsForRole(role, keluarGudang: keluarGudang)
+        .where((d) => d.route != '/')
+        .toList();
     if (shortcuts.isEmpty) return const SizedBox.shrink();
 
     return AppSectionCard(
